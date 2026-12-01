@@ -92,14 +92,32 @@ func NewBot(ctx context.Context, token string, opts ...Option) (*Bot, error) {
 	client.Handle("/start", bot.handleStartCommand())
 	client.Handle("test", bot.handleTestCommand())
 
-	var msgHandler = bot.handleMessages(ctx, lim)
-
-	// handle multiple event types with the same message handler
-	for _, event := range [...]string{tele.OnText, tele.OnForward, tele.OnReply} {
-		client.Handle(event, msgHandler)
-	}
+	registerMessageHandler(client, bot.handleMessages(ctx, lim))
 
 	return &bot, nil
+}
+
+// handlerRegistry is the part of [tele.Bot] needed to register handlers.
+type handlerRegistry interface {
+	Handle(endpoint any, h tele.HandlerFunc, m ...tele.MiddlewareFunc)
+}
+
+// registerMessageHandler wires the message handler to the events that carry user links.
+//
+// telebot fires several events for one text message: a reply (and every message inside a forum topic)
+// triggers both OnReply and OnText, and a forwarded text triggers both OnForward and OnText. Registering
+// the same handler on all of them processes such a message twice (two replies, two downloads), so the
+// handler is registered on OnText only, and OnForward is used just for forwarded messages without text
+// (for example a forwarded video with a caption), which never reach OnText.
+func registerMessageHandler(client handlerRegistry, h tele.HandlerFunc) {
+	client.Handle(tele.OnText, h)
+	client.Handle(tele.OnForward, func(c tele.Context) error {
+		if c.Message() != nil && c.Message().Text != "" {
+			return nil // already handled by OnText
+		}
+
+		return h(c)
+	})
 }
 
 // Start begins polling updates from Telegram. Blocks until context is canceled.
