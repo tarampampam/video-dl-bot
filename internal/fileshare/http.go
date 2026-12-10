@@ -12,7 +12,9 @@ const (
 	defaultIdleConnTimeout     = 90 * time.Second
 )
 
-const defaultUserAgent = "Mozilla/5.0 (compatible; MSIE 9.0; Windows NT 6.1; Trident/5.0)"
+const defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+	"AppleWebKit/537.36 (KHTML, like Gecko) " +
+	"Chrome/158.0.0.0 Safari/537.36"
 
 type httpClient interface {
 	Do(req *http.Request) (*http.Response, error)
