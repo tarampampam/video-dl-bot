@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -53,8 +55,9 @@ func (f FileBin) Upload(ctx context.Context, src io.ReadSeeker, filename string)
 
 	binID := randomString(16)
 
-	if err := f.upload(ctx, src, binID, filename); err != nil {
-		return nil, err
+	storedName, uploadErr := f.upload(ctx, src, binID, filename)
+	if uploadErr != nil {
+		return nil, uploadErr
 	}
 
 	if err := f.lock(ctx, binID); err != nil {
@@ -64,11 +67,11 @@ func (f FileBin) Upload(ctx context.Context, src io.ReadSeeker, filename string)
 	return &url.URL{
 		Scheme: "https",
 		Host:   "filebin.net",
-		Path:   binID + "/" + filename,
+		Path:   binID + "/" + storedName, // url.URL escapes it in String()
 	}, nil
 }
 
-func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename string) (outErr error) {
+func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename string) (_ string, outErr error) {
 	defer func() {
 		if outErr != nil {
 			outErr = fmt.Errorf("upload: %w", outErr)
@@ -77,7 +80,7 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 
 	sha256hash, size, hashErr := f.hashAndSize(src)
 	if hashErr != nil {
-		return hashErr
+		return "", hashErr
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, defaultUploadTimeout)
@@ -89,7 +92,7 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 		src,
 	)
 	if reqErr != nil {
-		return reqErr
+		return "", reqErr
 	}
 
 	req.Header.Set("User-Agent", defaultUserAgent)
@@ -101,7 +104,7 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 
 	resp, respErr := f.client.Do(req)
 	if respErr != nil {
-		return respErr
+		return "", respErr
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -115,10 +118,22 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 			body = respBody
 		}
 
-		return fmt.Errorf("status code %d (%s)", resp.StatusCode, string(body))
+		return "", fmt.Errorf("status code %d (%s)", resp.StatusCode, string(body))
 	}
 
-	return nil
+	var parsed struct {
+		File struct {
+			Filename string `json:"filename"`
+		} `json:"file"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16_384)).Decode(&parsed); err != nil {
+		return "", fmt.Errorf("decode response: %w", err)
+	}
+	if parsed.File.Filename == "" {
+		return "", errors.New("empty filename in response")
+	}
+
+	return parsed.File.Filename, nil
 }
 
 func (f FileBin) lock(ctx context.Context, binID string) (outErr error) {
