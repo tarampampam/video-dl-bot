@@ -12,6 +12,7 @@ import (
 	"strings"
 )
 
+// TempSh uploads files to temp.sh.
 type TempSh struct {
 	client httpClient
 }
@@ -48,6 +49,8 @@ func NewTempSh(opts ...TempShOption) TempSh {
 	return t
 }
 
+// Upload src to temp.sh as a multipart form and returns the download URL (a link to the HTML page containing
+// the download link).
 func (t TempSh) Upload(ctx context.Context, src io.ReadSeeker, filename string) (_ *url.URL, outErr error) {
 	defer func() {
 		if outErr != nil {
@@ -100,6 +103,7 @@ func (t TempSh) Upload(ctx context.Context, src io.ReadSeeker, filename string) 
 	req, reqErr := http.NewRequestWithContext(ctx,
 		http.MethodPost,
 		"https://temp.sh/upload",
+		// stream the form header, then the file body, then the closing boundary - avoids buffering src
 		io.MultiReader(bytes.NewReader(frameBytes[:framePrefixLen]), src, bytes.NewReader(frameBytes[framePrefixLen:])),
 	)
 	if reqErr != nil {
