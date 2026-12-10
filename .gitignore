@@ -1,6 +1,17 @@
 ## IDEs
-/nbproject
 /.idea
+/.vscode
+
+## AI shit
+/.copilot
+/.github/copilot*
+/.cursor
+/.claude
+/.windsurf
+/.aider*
+/.gemini
+CLAUDE.md
+AGENTS.md
 
 ## Binaries
 /app
@@ -12,4 +23,5 @@
 *.mp3
 /temp
 /tmp
+/*-old
 .DS_Store
