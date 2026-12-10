@@ -1,14 +1,14 @@
 # syntax=docker/dockerfile:1
 
-# -✂- base image with all the dependencies required to run the application: -------------------------------------------
-# - static ffmpeg/ffprobe (includes a few patches for seamless integration with yt-dlp; requires glibc)
-# - deno (js runtime distributed as a single standalone binary)
-# - yt-dlp (installed python 3.11+ is required)
+# -✂- builder: fetch external binaries and assemble /rootfs for the final image ---------------------------------------
+# - static ffmpeg/ffprobe from yt-dlp/FFmpeg-Builds (glibc)
+# - deno (js runtime, standalone glibc binary)
+# - yt-dlp standalone (PyInstaller, glibc; no system python required)
 #
 # notes:
 # - there's no point in pinning the FFmpeg-Builds version, as new builds are released quite frequently
-# - `apt-get upgrade` is recommended (AFAIK) security-wise to get the latest security patches (only) for the base image
-FROM docker.io/library/python:3.15-slim AS base
+# - binaries are dynamically linked against glibc (need ld-linux + libgcc_s)
+FROM docker.io/library/debian:13-slim AS base
 
 RUN --mount=type=bind,source=requirements-ytdlp.txt,target=/tmp/requirements-ytdlp.txt,readonly \
     set -x \
@@ -18,46 +18,52 @@ RUN --mount=type=bind,source=requirements-ytdlp.txt,target=/tmp/requirements-ytd
     && YT_DLP_VERSION="$(awk -F'[=.]' '/^yt-dlp==/{printf "%d.%02d.%02d", $3, $4, $5; exit}' /tmp/requirements-ytdlp.txt)" \
     && DENO_VERSION="$(sed -n 's/^deno==//p' /tmp/requirements-ytdlp.txt)" \
     && apt-get -qq update \
-    && apt-get -qq upgrade -y \
     && apt-get install -q -y --no-install-recommends ca-certificates ${BUILD_DEPS} \
     && case "${CURRENT_ARCH}" in \
         amd64) \
           FFMPEG_FILE_NAME='ffmpeg-master-latest-linux64-gpl.tar.xz'; \
-          DENO_FILE_NAME='deno-x86_64-unknown-linux-gnu.zip' ;; \
+          DENO_FILE_NAME='deno-x86_64-unknown-linux-gnu.zip'; \
+          YT_DLP_FILE_NAME='yt-dlp_linux' ;; \
         arm64) \
           FFMPEG_FILE_NAME='ffmpeg-master-latest-linuxarm64-gpl.tar.xz'; \
-          DENO_FILE_NAME='deno-aarch64-unknown-linux-gnu.zip' ;; \
-        *) echo >&2 "error: unsupported architecture: ${CURRENT_ARCH}"; exit 1 ;; \
+          DENO_FILE_NAME='deno-aarch64-unknown-linux-gnu.zip'; \
+          YT_DLP_FILE_NAME='yt-dlp_linux_aarch64' ;; \
+        *) \
+          echo >&2 "error: unsupported architecture: ${CURRENT_ARCH}"; \
+          exit 1 ;; \
     esac \
+    && mkdir -pv /rootfs/usr/bin /rootfs/etc/ssl/certs /rootfs/tmp/.cache/yt-dlp /rootfs/tmp/.cache/deno \
     && curl -fsSL -o /tmp/ffmpeg.tar.xz \
       "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/${FFMPEG_FILE_NAME}" \
     && tar -vxJf /tmp/ffmpeg.tar.xz \
-      -C /bin \
+      -C /rootfs/usr/bin \
       --strip-components=2 \
       --no-same-owner \
       --wildcards '*/bin/ffmpeg' '*/bin/ffprobe' \
+    && rm -v /tmp/ffmpeg.tar.xz \
     && curl -fsSL -o /tmp/deno.zip \
       "https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/${DENO_FILE_NAME}" \
     && unzip -q /tmp/deno.zip -d /tmp \
-    && install -v -m 0755 -t /bin /tmp/deno \
-    && curl -fsSL -o /tmp/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/yt-dlp" \
-    && install -v -m 0755 -t /bin /tmp/yt-dlp \
+    && mv /tmp/deno /rootfs/usr/bin \
+    && rm -v /tmp/deno.zip \
+    && curl -fsSL -o /rootfs/usr/bin/yt-dlp \
+      "https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/${YT_DLP_FILE_NAME}" \
     && apt-get purge -qq -y --auto-remove ${BUILD_DEPS} \
-    && rm -rfv /tmp/ffmpeg* /tmp/deno* /tmp/yt-dlp /var/lib/apt/lists/* \
-    && groupadd --gid 10001 appuser \
-    && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /tmp --shell /usr/sbin/nologin appuser \
-    && mkdir -pv /tmp/.cache/yt-dlp /tmp/.cache/deno \
-    && chown -Rv 10001:10001 /tmp/.cache \
-    && ffmpeg -hide_banner -version \
-    && ffprobe -hide_banner -version \
-    && deno --version \
-    && yt-dlp --version
-
-ENV \
-  PYTHONUNBUFFERED=1 \
-  PYTHONDONTWRITEBYTECODE=1 \
-  DENO_NO_UPDATE_CHECK=1 \
-  DENO_NO_PROMPT=1
+    && rm -rfv /var/lib/apt/lists/* \
+    && echo 'root:x:0:0:root:/root:/sbin/nologin' > /rootfs/etc/passwd \
+    && echo 'appuser:x:10001:10001::/tmp:/sbin/nologin' >> /rootfs/etc/passwd \
+    && echo 'root:x:0:' > /rootfs/etc/group \
+    && echo 'appuser:x:10001:' >> /rootfs/etc/group \
+    && cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ca-certificates.crt \
+    && chown -Rv 0:0 /rootfs/tmp /rootfs/usr/bin \
+    && chown -Rv 10001:10001 /rootfs/tmp/.cache \
+    && chmod -Rv 0755 /rootfs/usr/bin \
+    && chmod -Rv 777 /rootfs/tmp \
+    && chmod -v 1777 /rootfs/tmp \
+    && /rootfs/usr/bin/ffmpeg -hide_banner -version \
+    && /rootfs/usr/bin/ffprobe -hide_banner -version \
+    && /rootfs/usr/bin/deno --version \
+    && /rootfs/usr/bin/yt-dlp --version
 
 # -✂- stage for compiling the app -------------------------------------------------------------------------------------
 FROM docker.io/library/golang:1.27-alpine AS app
@@ -78,17 +84,41 @@ RUN set -x \
       -o ./video-dl-bot \
       ./cmd/video-dl-bot/
 
-# -✂- stage for the final runtime image -------------------------------------------------------------------------------
-FROM base AS runtime
+# -✂- final runtime image ---------------------------------------------------------------------------------------------
+FROM scratch AS runtime
 
-COPY --from=app /src/video-dl-bot /bin/video-dl-bot
+# collapse the glibc-based distroless base into a single layer (to reduce the final layer count; its env variables
+# are lost too)
+COPY --from=gcr.io/distroless/cc-debian13:latest / /
+
+# copy the rootfs with all the required binaries and other files
+COPY --from=base /rootfs /
+
+# copy the compiled app binary
+COPY --from=app /src/video-dl-bot /usr/bin/video-dl-bot
+
+ARG APP_VERSION="0.0.0"
+
+# https://github.com/opencontainers/image-spec/blob/main/annotations.md
+LABEL \
+    org.opencontainers.image.title="video-dl-bot" \
+    org.opencontainers.image.description="Telegram bot for downloading videos" \
+    org.opencontainers.image.url="https://github.com/tarampampam/video-dl-bot" \
+    org.opencontainers.image.source="https://github.com/tarampampam/video-dl-bot" \
+    org.opencontainers.image.vendor="tarampampam" \
+    org.opencontainers.version="$APP_VERSION" \
+    org.opencontainers.image.licenses="MIT"
 
 USER 10001:10001
 
 ENV \
+  PATH="/usr/bin" \
   HOME="/tmp" \
+  SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt" \
   XDG_CACHE_HOME="/tmp/.cache" \
   DENO_DIR="/tmp/.cache/deno" \
+  DENO_NO_UPDATE_CHECK=1 \
+  DENO_NO_PROMPT=1 \
   NO_COLOR=1
 
-ENTRYPOINT ["/bin/video-dl-bot"]
+ENTRYPOINT ["/usr/bin/video-dl-bot"]
