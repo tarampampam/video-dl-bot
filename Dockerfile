@@ -7,7 +7,7 @@
 #
 # notes:
 # - there's no point in pinning the FFmpeg-Builds version, as new builds are released quite frequently
-# - `apt-get upgrade` is recommended security-wise to get the latest security patches (only) for the base image
+# - `apt-get upgrade` is recommended (AFAIK) security-wise to get the latest security patches (only) for the base image
 FROM docker.io/library/python:3.15-slim AS base
 
 RUN --mount=type=bind,source=requirements-ytdlp.txt,target=/tmp/requirements-ytdlp.txt,readonly \
@@ -60,7 +60,7 @@ ENV \
   DENO_NO_PROMPT=1
 
 # -✂- stage for compiling the app -------------------------------------------------------------------------------------
-FROM docker.io/library/golang:1.27-alpine AS compiler
+FROM docker.io/library/golang:1.27-alpine AS app
 
 # copy the source code (.dockerignore excludes everything except white-listed files, keep it in mind).
 # dependencies caching is not required, as rebuilding the image is not a frequent operation, and the build time
@@ -81,7 +81,7 @@ RUN set -x \
 # -✂- stage for the final runtime image -------------------------------------------------------------------------------
 FROM base AS runtime
 
-COPY --from=compiler /src/video-dl-bot /bin/video-dl-bot
+COPY --from=app /src/video-dl-bot /bin/video-dl-bot
 
 USER 10001:10001
 
