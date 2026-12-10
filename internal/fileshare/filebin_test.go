@@ -12,23 +12,16 @@ import (
 func TestFileBin_Upload(t *testing.T) {
 	t.Parallel()
 
-	// client that answers the lock (PUT) with 200 and delegates the upload (POST) to the given handler
-	newClient := func(upload func() *http.Response) mockHTTPClient {
-		return func(req *http.Request) (*http.Response, error) {
-			if req.Method == http.MethodPut {
-				return newFakeResp(http.StatusOK, ""), nil
-			}
-
-			return upload(), nil
-		}
-	}
-
-	t.Run("success returns url with the server-reported filename", func(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
 		t.Parallel()
 
 		u, err := fileshare.
-			NewFileBin(fileshare.WithFileBinHTTPClient(newClient(func() *http.Response {
-				return newFakeResp(http.StatusCreated, `{"file":{"filename":"result.txt"}}`)
+			NewFileBin(fileshare.WithFileBinHTTPClient(mockHTTPClient(func(req *http.Request) (*http.Response, error) {
+				if req.Method == http.MethodPut {
+					return newFakeResp(http.StatusOK, ""), nil
+				}
+
+				return newFakeResp(http.StatusCreated, `{"file":{"filename":"result.txt"}}`), nil
 			}))).
 			Upload(t.Context(), strings.NewReader("data"), "whatever.txt")
 
@@ -37,33 +30,38 @@ func TestFileBin_Upload(t *testing.T) {
 		assert.Contains(t, u.String(), "https://filebin.net/", "/result.txt")
 	})
 
-	t.Run("upload failure fails", func(t *testing.T) {
-		t.Parallel()
+	// error cases
+	for name, tc := range map[string]struct {
+		giveUploadResp *http.Response
+		giveLockResp   *http.Response
+		wantErr        string
+	}{
+		"upload failure": {
+			giveUploadResp: newFakeResp(http.StatusInternalServerError, "boom"),
+			giveLockResp:   newFakeResp(http.StatusOK, ""),
+			wantErr:        "status code 500",
+		},
+		"lock failure": {
+			giveUploadResp: newFakeResp(http.StatusCreated, `{"file":{"filename":"f.txt"}}`),
+			giveLockResp:   newFakeResp(http.StatusForbidden, ""),
+			wantErr:        "status code 403",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		u, err := fileshare.
-			NewFileBin(fileshare.WithFileBinHTTPClient(newClient(func() *http.Response {
-				return newFakeResp(http.StatusInternalServerError, "boom")
-			}))).
-			Upload(t.Context(), strings.NewReader("data"), "f.txt")
+			u, err := fileshare.
+				NewFileBin(fileshare.WithFileBinHTTPClient(mockHTTPClient(func(req *http.Request) (*http.Response, error) {
+					if req.Method == http.MethodPut {
+						return tc.giveLockResp, nil
+					}
 
-		assert.Nil(t, u)
-		assert.ErrorContains(t, err, "status code 500")
-	})
+					return tc.giveUploadResp, nil
+				}))).
+				Upload(t.Context(), strings.NewReader("data"), "f.txt")
 
-	t.Run("lock failure fails", func(t *testing.T) {
-		t.Parallel()
-
-		u, err := fileshare.
-			NewFileBin(fileshare.WithFileBinHTTPClient(mockHTTPClient(func(req *http.Request) (*http.Response, error) {
-				if req.Method == http.MethodPut {
-					return newFakeResp(http.StatusForbidden, ""), nil
-				}
-
-				return newFakeResp(http.StatusCreated, `{"file":{"filename":"f.txt"}}`), nil
-			}))).
-			Upload(t.Context(), strings.NewReader("data"), "f.txt")
-
-		assert.Nil(t, u)
-		assert.ErrorContains(t, err, "status code 403")
-	})
+			assert.Nil(t, u)
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }

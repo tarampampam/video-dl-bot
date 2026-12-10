@@ -12,10 +12,24 @@ import (
 	"gh.tarampamp.am/video-dl-bot/v2/internal/testutil/assert"
 )
 
+// fakeSeeker is an io.ReadSeeker that reports the given size via Seek(0, SeekEnd) without holding
+// any data, so size-limit checks can be exercised without allocating gigabytes.
+type fakeSeeker int64
+
+func (s fakeSeeker) Read([]byte) (int, error) { return 0, io.EOF }
+
+func (s fakeSeeker) Seek(_ int64, whence int) (int64, error) {
+	if whence == io.SeekEnd {
+		return int64(s), nil
+	}
+
+	return 0, nil
+}
+
 func TestTempSh_Upload(t *testing.T) {
 	t.Parallel()
 
-	t.Run("success parses the url and sends a well-formed multipart body", func(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
 		t.Parallel()
 
 		const (
@@ -64,29 +78,72 @@ func TestTempSh_Upload(t *testing.T) {
 		assert.ErrorIs(t, nextErr, io.EOF) // exactly one part
 	})
 
-	t.Run("non-200 fails", func(t *testing.T) {
-		t.Parallel()
+	// error cases
+	for name, tc := range map[string]struct {
+		giveFilename string
+		giveSrc      io.ReadSeeker
+		giveResp     *http.Response
+		wantErr      string
+	}{
+		"file over the size limit": {
+			giveFilename: "big.mp4",
+			giveSrc:      fakeSeeker(5 * 1024 * 1024 * 1024), // 5 GiB, reported via Seek without allocating
+			wantErr:      "exceeds the limit",
+		},
+		"empty filename": {
+			giveFilename: "",
+			giveSrc:      strings.NewReader("data"),
+			wantErr:      "empty filename",
+		},
+		"spaces-only filename": {
+			giveFilename: "   ",
+			giveSrc:      strings.NewReader("data"),
+			wantErr:      "empty filename",
+		},
+		"whitespace-only filename": {
+			giveFilename: "\t\n",
+			giveSrc:      strings.NewReader("data"),
+			wantErr:      "empty filename",
+		},
+		"overly long filename": {
+			giveFilename: strings.Repeat("a", 256) + ".mp4",
+			giveSrc:      strings.NewReader("data"),
+			wantErr:      "exceeds the limit",
+		},
+		"non-200 response": {
+			giveFilename: "f.txt",
+			giveSrc:      strings.NewReader("data"),
+			giveResp:     newFakeResp(http.StatusRequestEntityTooLarge, "File too big"),
+			wantErr:      "status code 413",
+		},
+		"200 with a non-url body": {
+			giveFilename: "f.txt",
+			giveSrc:      strings.NewReader("data"),
+			giveResp:     newFakeResp(http.StatusOK, "No file supplied"),
+			wantErr:      "unexpected response body",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-		u, err := fileshare.
-			NewTempSh(fileshare.WithTempShHTTPClient(mockHTTPClient(func(*http.Request) (*http.Response, error) {
-				return newFakeResp(http.StatusRequestEntityTooLarge, "File too big"), nil
-			}))).
-			Upload(t.Context(), strings.NewReader("data"), "f.txt")
+			var called bool
 
-		assert.Nil(t, u)
-		assert.ErrorContains(t, err, "status code 413")
-	})
+			u, err := fileshare.
+				NewTempSh(fileshare.WithTempShHTTPClient(mockHTTPClient(func(*http.Request) (*http.Response, error) {
+					called = true
+					if tc.giveResp == nil {
+						t.Error("HTTP client must not be called")
 
-	t.Run("200 with a non-url body fails", func(t *testing.T) {
-		t.Parallel()
+						return newFakeResp(http.StatusInternalServerError, ""), nil
+					}
 
-		u, err := fileshare.
-			NewTempSh(fileshare.WithTempShHTTPClient(mockHTTPClient(func(*http.Request) (*http.Response, error) {
-				return newFakeResp(http.StatusOK, "No file supplied"), nil
-			}))).
-			Upload(t.Context(), strings.NewReader("data"), "f.txt")
+					return tc.giveResp, nil
+				}))).
+				Upload(t.Context(), tc.giveSrc, tc.giveFilename)
 
-		assert.Nil(t, u)
-		assert.ErrorContains(t, err, "unexpected response body")
-	})
+			assert.Nil(t, u)
+			assert.ErrorContains(t, err, tc.wantErr)
+			assert.Equal(t, tc.giveResp != nil, called) // the server is contacted only when a response is expected
+		})
+	}
 }

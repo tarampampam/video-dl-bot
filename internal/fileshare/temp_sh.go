@@ -3,11 +3,13 @@ package fileshare
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 type TempSh struct {
@@ -53,9 +55,24 @@ func (t TempSh) Upload(ctx context.Context, src io.ReadSeeker, filename string) 
 		}
 	}()
 
+	const maxFilenameLen = 255
+
+	filename = strings.TrimSpace(filename)
+	switch {
+	case filename == "":
+		return nil, errors.New("empty filename")
+	case len(filename) > maxFilenameLen:
+		return nil, fmt.Errorf("filename length %d exceeds the limit of %d", len(filename), maxFilenameLen)
+	}
+
+	const tempShMaxFileSize = 4 * 1024 * 1024 * 1024 // 4 GiB
+
 	size, sizeErr := getSize(src)
-	if sizeErr != nil {
+	switch {
+	case sizeErr != nil:
 		return nil, sizeErr
+	case size > tempShMaxFileSize:
+		return nil, fmt.Errorf("file size %d exceeds the limit of %d bytes", size, tempShMaxFileSize)
 	}
 
 	var (
@@ -116,10 +133,10 @@ func (t TempSh) Upload(ctx context.Context, src io.ReadSeeker, filename string) 
 	}
 
 	u, parseErr := url.Parse(bodyStr)
-	if parseErr != nil {
+	switch {
+	case parseErr != nil:
 		return nil, fmt.Errorf("parse response url: %w", parseErr)
-	}
-	if u.Scheme == "" || u.Host == "" {
+	case u.Scheme == "" || u.Host == "":
 		return nil, fmt.Errorf("unexpected response body: %q", bodyStr)
 	}
 
