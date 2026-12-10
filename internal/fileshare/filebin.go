@@ -1,0 +1,178 @@
+package fileshare
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+)
+
+// https://github.com/espebra/filebin2
+type FileBin struct {
+	client httpClient
+}
+
+var _ Uploader = FileBin{}
+
+type FileBinOption func(*FileBin)
+
+func WithFileBinHTTPClient(c httpClient) FileBinOption {
+	return func(f *FileBin) {
+		if c != nil {
+			f.client = c
+		}
+	}
+}
+
+func NewFileBin(opts ...FileBinOption) FileBin {
+	f := FileBin{
+		client: &http.Client{
+			Transport: &http.Transport{
+				ForceAttemptHTTP2:   true, // use HTTP/2 (why not?)
+				TLSHandshakeTimeout: defaultTLSHandshakeTimeout,
+				IdleConnTimeout:     defaultIdleConnTimeout,
+			},
+		},
+	}
+	for _, opt := range opts {
+		opt(&f)
+	}
+
+	return f
+}
+
+func (f FileBin) Upload(ctx context.Context, src io.ReadSeeker, filename string) (_ *url.URL, outErr error) {
+	defer func() {
+		if outErr != nil {
+			outErr = fmt.Errorf("filebin.net: %w", outErr)
+		}
+	}()
+
+	binID := randomString(16)
+
+	if err := f.upload(ctx, src, binID, filename); err != nil {
+		return nil, err
+	}
+
+	if err := f.lock(ctx, binID); err != nil {
+		return nil, err
+	}
+
+	return &url.URL{
+		Scheme: "https",
+		Host:   "filebin.net",
+		Path:   binID + "/" + filename,
+	}, nil
+}
+
+func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename string) (outErr error) {
+	defer func() {
+		if outErr != nil {
+			outErr = fmt.Errorf("upload: %w", outErr)
+		}
+	}()
+
+	sha256hash, size, hashErr := f.hashAndSize(src)
+	if hashErr != nil {
+		return hashErr
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, defaultUploadTimeout)
+	defer cancel()
+
+	req, reqErr := http.NewRequestWithContext(ctx,
+		http.MethodPost,
+		fmt.Sprintf("https://filebin.net/%s/%s", binID, url.PathEscape(filename)),
+		src,
+	)
+	if reqErr != nil {
+		return reqErr
+	}
+
+	req.Header.Set("User-Agent", defaultUserAgent)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-SHA256", hex.EncodeToString(sha256hash))
+
+	req.ContentLength = size // important
+
+	resp, respErr := f.client.Do(req)
+	if respErr != nil {
+		return respErr
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode != http.StatusCreated {
+		body := []byte("failed to read response body")
+
+		if respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1024)); readErr == nil {
+			body = respBody
+		}
+
+		return fmt.Errorf("status code %d (%s)", resp.StatusCode, string(body))
+	}
+
+	return nil
+}
+
+func (f FileBin) lock(ctx context.Context, binID string) (outErr error) {
+	defer func() {
+		if outErr != nil {
+			outErr = fmt.Errorf("lock: %w", outErr)
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(ctx, defaultAPICallTimeout)
+	defer cancel()
+
+	req, reqErr := http.NewRequestWithContext(ctx,
+		http.MethodPut,
+		fmt.Sprintf("https://filebin.net/%s", binID),
+		http.NoBody,
+	)
+	if reqErr != nil {
+		return reqErr
+	}
+
+	req.Header.Set("User-Agent", defaultUserAgent)
+	req.Header.Set("Accept", "application/json")
+
+	resp, respErr := f.client.Do(req)
+	if respErr != nil {
+		return respErr
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("status code %d", resp.StatusCode)
+	}
+
+	return nil
+}
+
+func (f FileBin) hashAndSize(rs io.ReadSeeker) ([]byte, int64, error) {
+	if _, err := rs.Seek(0, io.SeekStart); err != nil {
+		return nil, 0, err
+	}
+
+	h := sha256.New()
+	size, copyErr := io.Copy(h, rs) // reads to EOF, counts bytes
+	if copyErr != nil {
+		return nil, 0, copyErr
+	}
+
+	if _, err := rs.Seek(0, io.SeekStart); err != nil { // rewind for the next reader
+		return nil, 0, err
+	}
+
+	return h.Sum(nil), size, nil
+}
