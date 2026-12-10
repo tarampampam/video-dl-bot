@@ -12,6 +12,8 @@ import (
 	"net/url"
 )
 
+// FileBin uploads files to filebin.net.
+//
 // https://github.com/espebra/filebin2
 type FileBin struct {
 	client httpClient
@@ -19,8 +21,10 @@ type FileBin struct {
 
 var _ Uploader = FileBin{}
 
+// FileBinOption configures a FileBin in NewFileBin.
 type FileBinOption func(*FileBin)
 
+// WithFileBinHTTPClient overrides the default HTTP client. A nil client is ignored.
 func WithFileBinHTTPClient(c httpClient) FileBinOption {
 	return func(f *FileBin) {
 		if c != nil {
@@ -29,6 +33,7 @@ func WithFileBinHTTPClient(c httpClient) FileBinOption {
 	}
 }
 
+// NewFileBin creates a FileBin with a default HTTP/2 client, overridable via options.
 func NewFileBin(opts ...FileBinOption) FileBin {
 	f := FileBin{
 		client: &http.Client{
@@ -46,6 +51,9 @@ func NewFileBin(opts ...FileBinOption) FileBin {
 	return f
 }
 
+// Upload stores src on filebin.net under a random bin, locks the bin read-only, and returns the public URL. The
+// server may rewrite filename (it sanitizes disallowed characters), so the returned URL reflects the stored name,
+// not the requested one.
 func (f FileBin) Upload(ctx context.Context, src io.ReadSeeker, filename string) (_ *url.URL, outErr error) {
 	defer func() {
 		if outErr != nil {
@@ -71,6 +79,8 @@ func (f FileBin) Upload(ctx context.Context, src io.ReadSeeker, filename string)
 	}, nil
 }
 
+// upload POSTs src to a fresh bin/filename (the bin is created on first upload) and returns the filename as stored
+// by the server, which may differ from the requested one.
 func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename string) (_ string, outErr error) {
 	defer func() {
 		if outErr != nil {
@@ -100,14 +110,14 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-SHA256", hex.EncodeToString(sha256hash))
 
-	req.ContentLength = size // important
+	req.ContentLength = size // important - filebin requires it
 
 	resp, respErr := f.client.Do(req)
 	if respErr != nil {
 		return "", respErr
 	}
 	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(io.Discard, resp.Body) // drain so the connection can be reused
 		_ = resp.Body.Close()
 	}()
 
@@ -121,6 +131,7 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 		return "", fmt.Errorf("status code %d (%s)", resp.StatusCode, string(body))
 	}
 
+	// filebin sanitizes the filename server-side (read the stored name back so the returned URL actually resolves)
 	var parsed struct {
 		File struct {
 			Filename string `json:"filename"`
@@ -136,6 +147,7 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 	return parsed.File.Filename, nil
 }
 
+// lock flips the bin to read-only, so its files can no longer be modified or added to.
 func (f FileBin) lock(ctx context.Context, binID string) (outErr error) {
 	defer func() {
 		if outErr != nil {
@@ -174,6 +186,8 @@ func (f FileBin) lock(ctx context.Context, binID string) (outErr error) {
 	return nil
 }
 
+// hashAndSize computes the SHA256 and byte size of rs in a single pass, rewinding rs back to the start so it
+// can be read again (e.g. as a request body).
 func (f FileBin) hashAndSize(rs io.ReadSeeker) ([]byte, int64, error) {
 	if _, err := rs.Seek(0, io.SeekStart); err != nil {
 		return nil, 0, err

@@ -10,13 +10,13 @@
 # - binaries are dynamically linked against glibc (need ld-linux + libgcc_s)
 FROM docker.io/library/debian:13-slim AS base
 
-RUN --mount=type=bind,source=requirements-ytdlp.txt,target=/tmp/requirements-ytdlp.txt,readonly \
+RUN --mount=type=bind,source=requirements-docker.txt,target=/tmp/requirements-docker.txt,readonly \
     set -x \
     && export DEBIAN_FRONTEND=noninteractive \
     && BUILD_DEPS='curl xz-utils unzip' \
     && CURRENT_ARCH="$(dpkg --print-architecture)" \
-    && YT_DLP_VERSION="$(awk -F'[=.]' '/^yt-dlp==/{printf "%d.%02d.%02d", $3, $4, $5; exit}' /tmp/requirements-ytdlp.txt)" \
-    && DENO_VERSION="$(sed -n 's/^deno==//p' /tmp/requirements-ytdlp.txt)" \
+    && YT_DLP_VERSION="$(awk -F'[=.]' '/^yt-dlp==/{printf "%d.%02d.%02d", $3, $4, $5; exit}' /tmp/requirements-docker.txt)" \
+    && DENO_VERSION="$(sed -n 's/^deno==//p' /tmp/requirements-docker.txt)" \
     && apt-get -qq update \
     && apt-get install -q -y --no-install-recommends ca-certificates ${BUILD_DEPS} \
     && case "${CURRENT_ARCH}" in \
