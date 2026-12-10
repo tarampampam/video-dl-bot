@@ -70,7 +70,7 @@ func (t TempSh) Upload(ctx context.Context, src io.ReadSeeker, filename string) 
 
 	const tempShMaxFileSize = 4 * 1024 * 1024 * 1024 // 4 GiB
 
-	size, sizeErr := t.getSize(src)
+	size, sizeErr := getSize(src)
 	switch {
 	case sizeErr != nil:
 		return nil, sizeErr
@@ -145,22 +145,4 @@ func (t TempSh) Upload(ctx context.Context, src io.ReadSeeker, filename string) 
 	}
 
 	return u, nil
-}
-
-// getSize reports the byte size of rs by seeking to its end, then rewinds it to the start.
-func (t TempSh) getSize(rs io.Seeker) (int64, error) {
-	if _, err := rs.Seek(0, io.SeekStart); err != nil {
-		return 0, err
-	}
-
-	size, seekErr := rs.Seek(0, io.SeekEnd)
-	if seekErr != nil {
-		return 0, seekErr
-	}
-
-	if _, err := rs.Seek(0, io.SeekStart); err != nil {
-		return 0, err
-	}
-
-	return size, nil
 }

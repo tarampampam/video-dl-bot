@@ -66,7 +66,7 @@ func (b BuzzHeavier) Upload(ctx context.Context, src io.ReadSeeker, filename str
 		return nil, fmt.Errorf("filename length %d exceeds the limit of %d", len(filename), maxFilenameLen)
 	}
 
-	size, sizeErr := b.getSize(src)
+	size, sizeErr := getSize(src)
 	if sizeErr != nil {
 		return nil, sizeErr
 	}
@@ -124,22 +124,4 @@ func (b BuzzHeavier) Upload(ctx context.Context, src io.ReadSeeker, filename str
 		Host:   "buzzheavier.com",
 		Path:   parsed.Data.ID, // url.URL escapes it in String()
 	}, nil
-}
-
-// getSize reports the byte size of rs by seeking to its end, then rewinds it to the start.
-func (b BuzzHeavier) getSize(rs io.Seeker) (int64, error) {
-	if _, err := rs.Seek(0, io.SeekStart); err != nil {
-		return 0, err
-	}
-
-	size, seekErr := rs.Seek(0, io.SeekEnd)
-	if seekErr != nil {
-		return 0, seekErr
-	}
-
-	if _, err := rs.Seek(0, io.SeekStart); err != nil {
-		return 0, err
-	}
-
-	return size, nil
 }
