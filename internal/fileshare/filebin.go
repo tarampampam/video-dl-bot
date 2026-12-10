@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // FileBin uploads files to filebin.net.
@@ -61,6 +62,11 @@ func (f FileBin) Upload(ctx context.Context, src io.ReadSeeker, filename string)
 		}
 	}()
 
+	filename = strings.TrimSpace(filename)
+	if filename == "" {
+		return nil, errors.New("empty filename")
+	}
+
 	binID := randomString(16)
 
 	storedName, uploadErr := f.upload(ctx, src, binID, filename)
@@ -89,8 +95,11 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 	}()
 
 	sha256hash, size, hashErr := f.hashAndSize(src)
-	if hashErr != nil {
+	switch {
+	case hashErr != nil:
 		return "", hashErr
+	case size == 0:
+		return "", errors.New("empty file")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, defaultUploadTimeout)

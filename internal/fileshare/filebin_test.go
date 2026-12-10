@@ -1,6 +1,7 @@
 package fileshare_test
 
 import (
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -29,6 +30,37 @@ func TestFileBin_Upload(t *testing.T) {
 		assert.NotNil(t, u)
 		assert.Contains(t, u.String(), "https://filebin.net/", "/result.txt")
 	})
+
+	// preflight failures
+	for name, tc := range map[string]struct {
+		giveFilename string
+		giveSrc      io.ReadSeeker
+		wantErr      string
+	}{
+		"empty filename":           {"", strings.NewReader("data"), "empty filename"},
+		"spaces-only filename":     {"   ", strings.NewReader("data"), "empty filename"},
+		"whitespace-only filename": {"\t\n", strings.NewReader("data"), "empty filename"},
+		"zero-byte file":           {"f.txt", strings.NewReader(""), "empty file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var called bool
+
+			u, err := fileshare.
+				NewFileBin(fileshare.WithFileBinHTTPClient(mockHTTPClient(func(*http.Request) (*http.Response, error) {
+					called = true
+					t.Error("HTTP client must not be called")
+
+					return newFakeResp(http.StatusInternalServerError, ""), nil
+				}))).
+				Upload(t.Context(), tc.giveSrc, tc.giveFilename)
+
+			assert.Nil(t, u)
+			assert.ErrorContains(t, err, tc.wantErr)
+			assert.False(t, called)
+		})
+	}
 
 	// error cases
 	for name, tc := range map[string]struct {
