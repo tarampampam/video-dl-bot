@@ -41,6 +41,8 @@ func (e *ExitError) Error() string { return fmt.Sprintf("process exited with cod
 // runOptions is the resolved per-call configuration (see RunOption).
 type runOptions struct {
 	stdout    io.Writer
+	env       []string
+	cleanEnv  bool
 	waitDelay time.Duration
 }
 
@@ -50,14 +52,22 @@ type RunOption func(*runOptions)
 // WithStdout streams the process stdout into w. Without it, stdout is discarded.
 func WithStdout(w io.Writer) RunOption { return func(c *runOptions) { c.stdout = w } }
 
-// WithWaitDelay overrides the grace period that bounds how long Run blocks inside cmd.Wait once the process is
-// considered done (default - 10s). The stdlib default for this is 0, which means "wait forever".
+// WithEnv adds environment variables for the process, each of the form "key=value". They are applied on top of
+// whatever the process would otherwise get (the parent environment, unless WithCleanEnv(true) is set) and override
+// duplicate keys. Repeatable - entries accumulate across calls.
+func WithEnv(env ...string) RunOption { return func(c *runOptions) { c.env = append(c.env, env...) } }
+
+// WithCleanEnv controls whether the process inherits the parent environment. When clean is true it does not - the
+// process sees only the variables passed via WithEnv (none means an empty environment). Default is false (inherit).
+func WithCleanEnv(clean bool) RunOption { return func(c *runOptions) { c.cleanEnv = clean } }
+
+// WithWaitDelay bounds how long Run may block in cmd.Wait after the process is done (default 10s; the stdlib default
+// is 0, meaning "wait forever").
 //
-// Why it exists - when executed app spawns children processes that inherit its stdout/stderr pipes. If the process
-// exits (or we SIGKILL it on ctx cancel) but a children stays alive still holding a pipe open, cmd.Wait keeps
-// reading that pipe waiting for EOF. which never arrives while the grandchild lives, so Run would hang forever.
-// WaitDelay is the backstop - once it elapses, exec force-kills the process and closes the pipes, so Run returns
-// instead of hanging. See [exec.Cmd.WaitDelay].
+// It matters because a spawned binary may fork children that inherit its stdout/stderr pipes. If the process exits
+// (or we SIGKILL it on ctx cancel) but such a child stays alive holding a pipe open, cmd.Wait blocks waiting for an
+// EOF that never comes. Once the delay elapses, exec kills the process and closes the pipes so Run returns instead
+// of hanging. See [exec.Cmd.WaitDelay].
 func WithWaitDelay(d time.Duration) RunOption {
 	return func(c *runOptions) {
 		if d >= 0 {
@@ -67,8 +77,7 @@ func WithWaitDelay(d time.Duration) RunOption {
 }
 
 // DefaultRunner runs a binary in its own process group and, on context cancellation or timeout, SIGKILLs the whole
-// group so no child survives (at least, I believe so).
-// It is stateless - the zero value is ready to use and safe for concurrent calls.
+// group so no child survives. It is stateless - the zero value is ready to use and safe for concurrent calls.
 type DefaultRunner struct{}
 
 var _ Runner = DefaultRunner{} // ensure interface compliance
@@ -92,6 +101,16 @@ func (DefaultRunner) Run(ctx context.Context, bin string, args []string, opts ..
 	cmd.Stdout = cfg.stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = cfg.waitDelay // backstop so Wait can't hang on orphaned child pipes (see WithWaitDelay)
+
+	// a nil cmd.Env inherits the parent, so set it only when departing from that
+	switch {
+	case cfg.cleanEnv && len(cfg.env) > 0:
+		cmd.Env = cfg.env // only the provided vars
+	case cfg.cleanEnv:
+		cmd.Env = []string{} // clean but no vars: empty, non-nil so exec won't inherit the parent
+	case len(cfg.env) > 0:
+		cmd.Env = append(cmd.Environ(), cfg.env...) // parent env plus the provided vars (which win on conflict)
+	}
 
 	// run in a dedicated process group and SIGKILL the whole group once ctx is done, so children die with it
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

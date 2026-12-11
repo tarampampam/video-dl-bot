@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -66,7 +67,7 @@ func TestDefaultRunner_Run(t *testing.T) {
 		errCh := make(chan error, 1)
 		go func() {
 			errCh <- runner.Run(ctx, "go",
-				[]string{"run", writeSleeper(t), pidFile},
+				[]string{"run", writeProgram(t, sleeperSrc), pidFile},
 				ytdlp.WithWaitDelay(5*time.Second),
 			)
 		}()
@@ -91,17 +92,54 @@ func TestDefaultRunner_Run(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
 
-		err := runner.Run(ctx, "go", []string{"run", writeSleeper(t)})
+		err := runner.Run(ctx, "go", []string{"run", writeProgram(t, sleeperSrc)})
 		assert.ErrorIs(t, err, context.DeadlineExceeded)
+	})
+
+	t.Run("WithEnv augments the inherited environment", func(t *testing.T) {
+		t.Parallel()
+
+		var stdout bytes.Buffer
+
+		err := runner.Run(t.Context(), "go",
+			[]string{"run", writeProgram(t, printEnvSrc)},
+			ytdlp.WithStdout(&stdout),
+			ytdlp.WithEnv("VIDEO_DL_SENTINEL=present"),
+		)
+		assert.NoError(t, err)
+
+		env := envKeys(stdout.String())
+		assert.Equal(t, "present", env["VIDEO_DL_SENTINEL"]) // our var is there
+		assert.NotEmpty(t, env["HOME"])                      // and the parent env was inherited
+	})
+
+	t.Run("WithCleanEnv drops the inherited environment", func(t *testing.T) {
+		t.Parallel()
+
+		// a parent var we deliberately do not pass through: PATH is excluded because
+		// `go run` re-adds it, HOME because we pass it for go's build cache
+		absent := parentEnvKey(t)
+
+		var stdout bytes.Buffer
+
+		err := runner.Run(t.Context(), "go",
+			[]string{"run", writeProgram(t, printEnvSrc)},
+			ytdlp.WithStdout(&stdout),
+			ytdlp.WithCleanEnv(true),
+			ytdlp.WithEnv("HOME="+os.Getenv("HOME"), "VIDEO_DL_SENTINEL=clean"),
+		)
+		assert.NoError(t, err)
+
+		env := envKeys(stdout.String())
+		assert.Equal(t, "clean", env["VIDEO_DL_SENTINEL"]) // our var survived
+		assert.Empty(t, env[absent])                       // the parent var did not leak in
 	})
 }
 
-// writeSleeper writes a program that records its pid (when given a path argument) and then sleeps far longer than
-// any test, returning its source path.
-func writeSleeper(t *testing.T) string {
-	t.Helper()
+// --------------------------------------------------------------------------------------------------------------------
 
-	const src = `package main
+// sleeperSrc records its pid (when given a path argument) and then sleeps far longer than any test.
+const sleeperSrc = `package main
 
 import (
 	"os"
@@ -118,31 +156,63 @@ func main() {
 }
 `
 
-	path := filepath.Join(t.TempDir(), "sleeper.go")
+// printEnvSrc prints its environment, one "key=value" per line, to stdout.
+const printEnvSrc = `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	for _, e := range os.Environ() {
+		fmt.Println(e)
+	}
+}
+`
+
+// writeProgram writes src as a Go source file under a temp dir and returns its path.
+func writeProgram(t *testing.T, src string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "main.go")
 	assert.NoError(t, os.WriteFile(path, []byte(src), 0o600))
 
 	return path
+}
+
+// eventually polls cond every 20ms until it returns true or timeout elapses.
+func eventually(timeout time.Duration, cond func() bool) bool {
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if cond() {
+			return true
+		}
+	}
+
+	return false
 }
 
 // waitForPID polls path until the child writes its pid there.
 func waitForPID(t *testing.T, path string) int {
 	t.Helper()
 
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	var pid int
+
+	ok := eventually(30*time.Second, func() bool {
 		b, err := os.ReadFile(path)
 		if err != nil || len(b) == 0 {
-			continue
+			return false
 		}
 
-		pid, convErr := strconv.Atoi(string(b))
-		assert.NoError(t, convErr)
+		pid, err = strconv.Atoi(string(b))
 
-		return pid
+		return err == nil
+	})
+	if !ok {
+		t.Fatal("child never reported its pid")
 	}
 
-	t.Fatal("child never reported its pid")
-
-	return 0
+	return pid
 }
 
 // assertProcessGone fails unless pid stops existing. SIGKILL is asynchronous and the orphaned child is reaped by
@@ -150,11 +220,39 @@ func waitForPID(t *testing.T, path string) int {
 func assertProcessGone(t *testing.T, pid int) {
 	t.Helper()
 
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-			return // no such process
+	gone := eventually(10*time.Second, func() bool {
+		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	})
+	if !gone {
+		t.Fatalf("process %d still alive after cancel - the tree was not killed", pid)
+	}
+}
+
+// envKeys parses "key=value" lines into a map.
+func envKeys(s string) map[string]string {
+	m := make(map[string]string)
+
+	for line := range strings.SplitSeq(strings.TrimSpace(s), "\n") {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			m[k] = v
 		}
 	}
 
-	t.Fatalf("process %d still alive after cancel - the tree was not killed", pid)
+	return m
+}
+
+// parentEnvKey returns a non-empty variable from the parent environment safe to assert absent under a clean env:
+// PATH (re-added by `go run`) and HOME (passed through for the build cache) are excluded.
+func parentEnvKey(t *testing.T) string {
+	t.Helper()
+
+	for _, kv := range os.Environ() {
+		if k, v, ok := strings.Cut(kv, "="); ok && v != "" && k != "PATH" && k != "HOME" {
+			return k
+		}
+	}
+
+	t.Skip("no suitable parent env var to test against")
+
+	return ""
 }
