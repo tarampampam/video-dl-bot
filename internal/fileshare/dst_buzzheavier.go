@@ -22,7 +22,7 @@ var _ Uploader = BuzzHeavier{}
 type BuzzHeavierOption func(*BuzzHeavier)
 
 // WithBuzzHeavierHTTPClient overrides the default HTTP client. A nil client is ignored.
-func WithBuzzHeavierHTTPClient(c httpClient) BuzzHeavierOption {
+func WithBuzzHeavierHTTPClient(c httpClient) BuzzHeavierOption { //nolint:iface
 	return func(b *BuzzHeavier) {
 		if c != nil {
 			b.client = c
@@ -33,13 +33,7 @@ func WithBuzzHeavierHTTPClient(c httpClient) BuzzHeavierOption {
 // NewBuzzHeavier creates a BuzzHeavier with a default HTTP/2 client, overridable via options.
 func NewBuzzHeavier(opts ...BuzzHeavierOption) BuzzHeavier {
 	b := BuzzHeavier{
-		client: &http.Client{
-			Transport: &http.Transport{
-				ForceAttemptHTTP2:   true, // use HTTP/2 (why not?)
-				TLSHandshakeTimeout: defaultTLSHandshakeTimeout,
-				IdleConnTimeout:     defaultIdleConnTimeout,
-			},
-		},
+		client: newDefaultHttpClient(),
 	}
 	for _, opt := range opts {
 		opt(&b)
@@ -67,8 +61,11 @@ func (b BuzzHeavier) Upload(ctx context.Context, src io.ReadSeeker, filename str
 	}
 
 	size, sizeErr := getSize(src)
-	if sizeErr != nil {
+	switch {
+	case sizeErr != nil:
 		return nil, sizeErr
+	case size <= 0:
+		return nil, errors.New("empty file")
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, defaultUploadTimeout)
@@ -94,13 +91,13 @@ func (b BuzzHeavier) Upload(ctx context.Context, src io.ReadSeeker, filename str
 		return nil, respErr
 	}
 	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body) // drain so the connection can be reused
+		_, _ = io.Copy(io.Discard, resp.Body) //nolint:errcheck // drain so the connection can be reused
 		_ = resp.Body.Close()
 	}()
 
 	if resp.StatusCode != http.StatusCreated {
 		body := []byte("failed to read response body")
-		if respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1024)); readErr == nil {
+		if respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1024)); readErr == nil { //nolint:mnd
 			body = respBody
 		}
 
@@ -112,9 +109,10 @@ func (b BuzzHeavier) Upload(ctx context.Context, src io.ReadSeeker, filename str
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16_384)).Decode(&parsed); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16_384)).Decode(&parsed); err != nil { //nolint:mnd
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
+
 	if parsed.Data.ID == "" {
 		return nil, errors.New("empty id in response")
 	}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"strings"
@@ -26,7 +27,7 @@ var _ Uploader = FileBin{}
 type FileBinOption func(*FileBin)
 
 // WithFileBinHTTPClient overrides the default HTTP client. A nil client is ignored.
-func WithFileBinHTTPClient(c httpClient) FileBinOption {
+func WithFileBinHTTPClient(c httpClient) FileBinOption { //nolint:iface
 	return func(f *FileBin) {
 		if c != nil {
 			f.client = c
@@ -37,13 +38,7 @@ func WithFileBinHTTPClient(c httpClient) FileBinOption {
 // NewFileBin creates a FileBin with a default HTTP/2 client, overridable via options.
 func NewFileBin(opts ...FileBinOption) FileBin {
 	f := FileBin{
-		client: &http.Client{
-			Transport: &http.Transport{
-				ForceAttemptHTTP2:   true, // use HTTP/2 (why not?)
-				TLSHandshakeTimeout: defaultTLSHandshakeTimeout,
-				IdleConnTimeout:     defaultIdleConnTimeout,
-			},
-		},
+		client: newDefaultHttpClient(),
 	}
 	for _, opt := range opts {
 		opt(&f)
@@ -67,7 +62,7 @@ func (f FileBin) Upload(ctx context.Context, src io.ReadSeeker, filename string)
 		return nil, errors.New("empty filename")
 	}
 
-	binID := randomString(16)
+	binID := f.randomString(16) //nolint:mnd
 
 	storedName, uploadErr := f.upload(ctx, src, binID, filename)
 	if uploadErr != nil {
@@ -98,7 +93,7 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 	switch {
 	case hashErr != nil:
 		return "", hashErr
-	case size == 0:
+	case size <= 0:
 		return "", errors.New("empty file")
 	}
 
@@ -117,7 +112,7 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 	req.Header.Set("User-Agent", defaultUserAgent)
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-SHA256", hex.EncodeToString(sha256hash))
+	req.Header.Set("Content-Sha256", hex.EncodeToString(sha256hash))
 
 	req.ContentLength = size // important - filebin requires it
 
@@ -126,14 +121,14 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 		return "", respErr
 	}
 	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body) // drain so the connection can be reused
+		_, _ = io.Copy(io.Discard, resp.Body) //nolint:errcheck // drain so the connection can be reused
 		_ = resp.Body.Close()
 	}()
 
 	if resp.StatusCode != http.StatusCreated {
 		body := []byte("failed to read response body")
 
-		if respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1024)); readErr == nil {
+		if respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 1024)); readErr == nil { //nolint:mnd
 			body = respBody
 		}
 
@@ -146,9 +141,10 @@ func (f FileBin) upload(ctx context.Context, src io.ReadSeeker, binID, filename 
 			Filename string `json:"filename"`
 		} `json:"file"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 16_384)).Decode(&parsed); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16_384)).Decode(&parsed); err != nil { //nolint:mnd
 		return "", fmt.Errorf("decode response: %w", err)
 	}
+
 	if parsed.File.Filename == "" {
 		return "", errors.New("empty filename in response")
 	}
@@ -169,7 +165,7 @@ func (f FileBin) lock(ctx context.Context, binID string) (outErr error) {
 
 	req, reqErr := http.NewRequestWithContext(ctx,
 		http.MethodPut,
-		fmt.Sprintf("https://filebin.net/%s", binID),
+		"https://filebin.net/"+binID,
 		http.NoBody,
 	)
 	if reqErr != nil {
@@ -184,7 +180,7 @@ func (f FileBin) lock(ctx context.Context, binID string) (outErr error) {
 		return respErr
 	}
 	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(io.Discard, resp.Body) //nolint:errcheck
 		_ = resp.Body.Close()
 	}()
 
@@ -203,6 +199,7 @@ func (f FileBin) hashAndSize(rs io.ReadSeeker) ([]byte, int64, error) {
 	}
 
 	h := sha256.New()
+
 	size, copyErr := io.Copy(h, rs) // reads to EOF, counts bytes
 	if copyErr != nil {
 		return nil, 0, copyErr
@@ -213,4 +210,16 @@ func (f FileBin) hashAndSize(rs io.ReadSeeker) ([]byte, int64, error) {
 	}
 
 	return h.Sum(nil), size, nil
+}
+
+// randomString returns a random [a-zA-Z0-9] string of length n.
+func (f FileBin) randomString(n int) string {
+	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = charset[rand.IntN(len(charset))] //nolint:gosec
+	}
+
+	return string(b)
 }

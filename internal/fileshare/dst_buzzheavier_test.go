@@ -71,19 +71,19 @@ func TestBuzzHeavier_Upload(t *testing.T) {
 		"non-201 response": {
 			giveFilename: "f.txt",
 			giveSrc:      strings.NewReader("data"),
-			giveResp:     newFakeResp(http.StatusInternalServerError, "boom"),
+			giveResp:     newFakeResp(http.StatusInternalServerError, "boom"), //nolint:bodyclose
 			wantErr:      "status code 500",
 		},
 		"201 with an empty id": {
 			giveFilename: "f.txt",
 			giveSrc:      strings.NewReader("data"),
-			giveResp:     newFakeResp(http.StatusCreated, `{"code":201,"data":{"id":""}}`),
+			giveResp:     newFakeResp(http.StatusCreated, `{"code":201,"data":{"id":""}}`), //nolint:bodyclose
 			wantErr:      "empty id in response",
 		},
 		"201 with a broken json body": {
 			giveFilename: "f.txt",
 			giveSrc:      strings.NewReader("data"),
-			giveResp:     newFakeResp(http.StatusCreated, "not a json"),
+			giveResp:     newFakeResp(http.StatusCreated, "not a json"), //nolint:bodyclose
 			wantErr:      "decode response",
 		},
 	} {
@@ -95,6 +95,7 @@ func TestBuzzHeavier_Upload(t *testing.T) {
 			u, err := fileshare.
 				NewBuzzHeavier(fileshare.WithBuzzHeavierHTTPClient(mockHTTPClient(func(*http.Request) (*http.Response, error) {
 					called = true
+
 					if tc.giveResp == nil {
 						t.Error("HTTP client must not be called")
 

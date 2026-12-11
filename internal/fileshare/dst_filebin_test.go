@@ -50,6 +50,7 @@ func TestFileBin_Upload(t *testing.T) {
 			u, err := fileshare.
 				NewFileBin(fileshare.WithFileBinHTTPClient(mockHTTPClient(func(*http.Request) (*http.Response, error) {
 					called = true
+
 					t.Error("HTTP client must not be called")
 
 					return newFakeResp(http.StatusInternalServerError, ""), nil
@@ -69,13 +70,13 @@ func TestFileBin_Upload(t *testing.T) {
 		wantErr        string
 	}{
 		"upload failure": {
-			giveUploadResp: newFakeResp(http.StatusInternalServerError, "boom"),
-			giveLockResp:   newFakeResp(http.StatusOK, ""),
+			giveUploadResp: newFakeResp(http.StatusInternalServerError, "boom"), //nolint:bodyclose
+			giveLockResp:   newFakeResp(http.StatusOK, ""),                      //nolint:bodyclose
 			wantErr:        "status code 500",
 		},
 		"lock failure": {
-			giveUploadResp: newFakeResp(http.StatusCreated, `{"file":{"filename":"f.txt"}}`),
-			giveLockResp:   newFakeResp(http.StatusForbidden, ""),
+			giveUploadResp: newFakeResp(http.StatusCreated, `{"file":{"filename":"f.txt"}}`), //nolint:bodyclose
+			giveLockResp:   newFakeResp(http.StatusForbidden, ""),                            //nolint:bodyclose
 			wantErr:        "status code 403",
 		},
 	} {

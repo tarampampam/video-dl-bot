@@ -23,7 +23,7 @@ var _ Uploader = TempSh{}
 type TempShOption func(*TempSh)
 
 // WithTempShHTTPClient overrides the default HTTP client. A nil client is ignored.
-func WithTempShHTTPClient(c httpClient) TempShOption {
+func WithTempShHTTPClient(c httpClient) TempShOption { //nolint:iface
 	return func(t *TempSh) {
 		if c != nil {
 			t.client = c
@@ -34,13 +34,7 @@ func WithTempShHTTPClient(c httpClient) TempShOption {
 // NewTempSh creates a TempSh with a default HTTP/2 client, overridable via options.
 func NewTempSh(opts ...TempShOption) TempSh {
 	t := TempSh{
-		client: &http.Client{
-			Transport: &http.Transport{
-				ForceAttemptHTTP2:   true, // use HTTP/2 (why not?)
-				TLSHandshakeTimeout: defaultTLSHandshakeTimeout,
-				IdleConnTimeout:     defaultIdleConnTimeout,
-			},
-		},
+		client: newDefaultHttpClient(),
 	}
 	for _, opt := range opts {
 		opt(&t)
@@ -74,6 +68,8 @@ func (t TempSh) Upload(ctx context.Context, src io.ReadSeeker, filename string) 
 	switch {
 	case sizeErr != nil:
 		return nil, sizeErr
+	case size <= 0:
+		return nil, errors.New("empty file")
 	case size > tempShMaxFileSize:
 		return nil, fmt.Errorf("file size %d exceeds the limit of %d bytes", size, tempShMaxFileSize)
 	}
@@ -121,11 +117,11 @@ func (t TempSh) Upload(ctx context.Context, src io.ReadSeeker, filename string) 
 		return nil, respErr
 	}
 	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body) // drain so the connection can be reused
+		_, _ = io.Copy(io.Discard, resp.Body) //nolint:errcheck // drain so the connection can be reused
 		_ = resp.Body.Close()
 	}()
 
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096)) //nolint:mnd
 	if readErr != nil {
 		return nil, readErr
 	}

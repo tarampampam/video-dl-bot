@@ -113,13 +113,13 @@ func TestTempSh_Upload(t *testing.T) {
 		"non-200 response": {
 			giveFilename: "f.txt",
 			giveSrc:      strings.NewReader("data"),
-			giveResp:     newFakeResp(http.StatusRequestEntityTooLarge, "File too big"),
+			giveResp:     newFakeResp(http.StatusRequestEntityTooLarge, "File too big"), //nolint:bodyclose
 			wantErr:      "status code 413",
 		},
 		"200 with a non-url body": {
 			giveFilename: "f.txt",
 			giveSrc:      strings.NewReader("data"),
-			giveResp:     newFakeResp(http.StatusOK, "No file supplied"),
+			giveResp:     newFakeResp(http.StatusOK, "No file supplied"), //nolint:bodyclose
 			wantErr:      "unexpected response body",
 		},
 	} {
@@ -131,6 +131,7 @@ func TestTempSh_Upload(t *testing.T) {
 			u, err := fileshare.
 				NewTempSh(fileshare.WithTempShHTTPClient(mockHTTPClient(func(*http.Request) (*http.Response, error) {
 					called = true
+
 					if tc.giveResp == nil {
 						t.Error("HTTP client must not be called")
 
