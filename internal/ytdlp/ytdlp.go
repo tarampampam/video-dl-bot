@@ -173,7 +173,7 @@ func (y YtDlp) Download( //nolint:funlen
 		"--output", "result.%(ext)s", // yt-dlp picks the extension based on the final format
 		"--no-simulate",            // force disabling simulation
 		"--quiet", "--no-progress", // just in case
-		"--print", `after_move:%()j`, // print the whole infodict as JSON after the file is moved to its final location
+		"--print", `after_move:%(.{id,filepath,title,duration})j`, // print only needed fields as JSON after the file is moved
 	)
 
 	if opts.MaxFileSizeKiB > 0 {
@@ -237,7 +237,6 @@ func (y YtDlp) Download( //nolint:funlen
 		Filepath string   `json:"filepath"` // always absolute path to the final file
 		Title    string   `json:"title"`
 		Duration *float64 `json:"duration"`
-		// other fields are also available in the JSON, but we only care about these for now
 	}
 
 	if err := json.NewDecoder(&buf).Decode(&info); err != nil {

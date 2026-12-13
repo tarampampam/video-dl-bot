@@ -37,7 +37,7 @@ func TestYtDlp_Download(t *testing.T) {
 		"--no-simulate",
 		"--quiet",
 		"--no-progress",
-		"--print", "after_move:%()j",
+		"--print", "after_move:%(.{id,filepath,title,duration})j",
 	}
 
 	for name, tt := range map[string]struct {
