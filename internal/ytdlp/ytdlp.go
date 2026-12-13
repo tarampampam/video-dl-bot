@@ -183,15 +183,27 @@ func (y YtDlp) Download( //nolint:funlen
 	if opts.OutputFormat != "" {
 		switch opts.OutputFormat {
 		case "aac", "alac", "flac", "m4a", "mp3", "opus", "vorbis", "wav": // audio extract (copy or re-encode)
-			args = append(args, "--extract-audio", "--audio-format", opts.OutputFormat)
+			args = append(args,
+				"--extract-audio",
+				"--audio-format", opts.OutputFormat,
+			)
 		case FormatMP4, "mov": // mp4-family (prefer h264/aac so the remux stays a stream copy, not transcode)
-			args = append(args, "--format-sort", "vcodec:h264,acodec:aac",
-				"--merge-output-format", opts.OutputFormat, "--remux-video", opts.OutputFormat)
+			args = append(args,
+				"--format-sort", "vcodec:h264,res,acodec:aac",
+				"--merge-output-format", opts.OutputFormat,
+				"--remux-video", opts.OutputFormat,
+			)
 		case "webm": // prefer the native webm stack (vp9/opus)
-			args = append(args, "--format-sort", "vcodec:vp9,acodec:opus",
-				"--merge-output-format", "webm", "--remux-video", "webm")
+			args = append(args,
+				"--format-sort", "vcodec:vp9,res,acodec:opus",
+				"--merge-output-format", "webm",
+				"--remux-video", "webm",
+			)
 		default: // other containers (mkv/avi/flv) - no codec preference (use it when muxing DASH and/or remux)
-			args = append(args, "--merge-output-format", opts.OutputFormat, "--remux-video", opts.OutputFormat)
+			args = append(args,
+				"--merge-output-format", opts.OutputFormat,
+				"--remux-video", opts.OutputFormat,
+			)
 		}
 	}
 
