@@ -61,52 +61,62 @@ func New(opts ...Option) YtDlp {
 	return y
 }
 
-// DownloadOptions configures a single Download call. The zero value is valid.
-type DownloadOptions struct {
-	// MaxFileSizeKiB is a hard upper bound in KiB. yt-dlp aborts the download (it does not downscale) when the size
-	// is known to exceed it; 0 = no limit. For DASH/HLS the size is often unknown up front, so this cannot catch every
-	// oversized file.
-	MaxFileSizeKiB uint
+type (
+	// DownloadOptions configures a single Download call. The zero value is valid.
+	DownloadOptions struct {
+		// MaxFileSizeKiB is a hard upper bound in KiB. yt-dlp aborts the download (it does not downscale) when the size
+		// is known to exceed it; 0 = no limit. For DASH/HLS the size is often unknown up front, so this cannot catch every
+		// oversized file.
+		MaxFileSizeKiB uint
 
-	// OutputFormat forces the output format. A format is a CONTAINER (a wrapper) - inside it live separate video/audio
-	// streams, each compressed with its own codec (H.264/AV1/VP9 for video, AAC/Opus/... for audio). Empty = best as
-	// selected by yt-dlp, without conversion. The value decides the mode:
-	//   - video container (mp4, mkv, webm, mov, avi, flv) - remux into that container - changes the WRAPPER ONLY,
-	//     never the codecs. So forcing "mp4" can still yield AV1+Opus inside an .mp4. Remux fails when a stream's
-	//     codec does not fit the target container (e.g. H.264 into webm).
-	//   - audio format (aac, alac, flac, m4a, mp3, opus, vorbis, wav) - extract the audio and (re-)encode it to that
-	//     format, dropping the video. Here the value is a codec.
-	//
-	// Playback note - only MP4/H.264/AAC plays everywhere. Android and Telegram Desktop (Linux/Windows) also handle
-	// AV1/VP9/Opus/webm, but Apple's native players (iOS/macOS) often do not - no VP9, no Opus-in-mp4, no .webm,
-	// and AV1 only on recent hardware.
-	OutputFormat string
+		// OutputFormat forces the output format. A format is a CONTAINER (a wrapper) - inside it live separate video/audio
+		// streams, each compressed with its own codec (H.264/AV1/VP9 for video, AAC/Opus/... for audio). Empty = best as
+		// selected by yt-dlp, without conversion. The value decides the mode:
+		//   - video container (mp4, mkv, webm, mov, avi, flv) - remux into that container - changes the WRAPPER ONLY,
+		//     never the codecs (ffmpeg stream copy, no transcode). For mp4/mov the codec selection is nudged toward
+		//     h264/aac, for webm toward vp9/opus, via --format-sort (a soft preference - it picks the closest
+		//     available codec but never forces/fails/transcodes, and it outranks resolution; mp4 may take h264@1080p
+		//     over an av01/vp9 4K source). If the preferred codec is absent (or for mkv/avi/flv, which get none),
+		//     the best codec stays, so forcing "mp4" can still yield AV1+Opus inside an .mp4. Remux fails only when a
+		//     stream's codec does not fit the target container (e.g. H.264 into webm).
+		//   - audio format (aac, alac, flac, m4a, mp3, opus, vorbis, wav) - extract the audio, dropping the video.
+		//     yt-dlp stream-copies it (lossless) when the source codec already matches the target (e.g. opus->opus,
+		//     or aac->m4a) and re-encodes only when they differ. Here the value is a codec.
+		//
+		// Playback note - only MP4/H.264/AAC plays everywhere. Android and Telegram Desktop (Linux/Windows) also handle
+		// AV1/VP9/Opus/webm, but Apple's native players (iOS/macOS) often do not - no VP9, no Opus-in-mp4, no .webm,
+		// and AV1 only on recent hardware.
+		OutputFormat string
 
-	// Cookies is the raw content of a Netscape/Mozilla cookie jar. It MUST start with the header line
-	// "# HTTP Cookie File" or "# Netscape HTTP Cookie File" or yt-dlp rejects it. Passed as bytes because yt-dlp
-	// may rewrite the cookies file on exit. Empty = no cookies.
-	//
-	// See https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp
-	Cookies []byte
+		// Cookies is the raw content of a Netscape/Mozilla cookie jar. It MUST start with the header line
+		// "# HTTP Cookie File" or "# Netscape HTTP Cookie File" or yt-dlp rejects it. Passed as bytes because yt-dlp
+		// may rewrite the cookies file on exit. Empty = no cookies.
+		//
+		// See https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp
+		Cookies []byte
 
-	// JSRuntimes enables an external JavaScript runtime, format "RUNTIME[:PATH]" (PATH = the binary or its
-	// directory). Required for full YouTube (at least) support (priority high->low; deno, node, quickjs,
-	// bun; only "deno" is enabled by default).
-	//
-	// See https://github.com/yt-dlp/yt-dlp/wiki/EJS
-	JSRuntimes string
+		// JSRuntimes enables an external JavaScript runtime, format "RUNTIME[:PATH]" (PATH = the binary or its
+		// directory). Required for full YouTube (at least) support (priority high->low; deno, node, quickjs,
+		// bun; only "deno" is enabled by default).
+		//
+		// See https://github.com/yt-dlp/yt-dlp/wiki/EJS
+		JSRuntimes string
 
-	// IgnoreConfig skips all yt-dlp config files (--ignore-config) for a reproducible run. Default false,
-	// so a host/operator config file can tune behavior (proxy, rate limits, extractor-args, ...).
-	IgnoreConfig bool
-}
+		// IgnoreConfig skips all yt-dlp config files (--ignore-config) for a reproducible run. Default false,
+		// so a host/operator config file can tune behavior (proxy, rate limits, extractor-args, ...).
+		IgnoreConfig bool
+	}
 
-// DownloadedMeta holds metadata about a downloaded file (its path is returned separately).
-type DownloadedMeta struct {
-	Filesize int64         // size of the downloaded file on disk, in bytes
-	Title    string        // human-readable title
-	Duration time.Duration // media duration (zero if unknown)
-}
+	// DownloadedMeta holds metadata about a downloaded file (its path is returned separately).
+	DownloadedMeta struct {
+		Filesize int64         // size of the downloaded file on disk, in bytes
+		Title    string        // human-readable title
+		Duration time.Duration // media duration (zero if unknown)
+	}
+)
+
+// FormatMP4 is a stable constant for the MP4 container (H.264/AAC preferred) - see DownloadOptions.OutputFormat.
+const FormatMP4 = "mp4" // MP4 container (H.264/AAC preferred)
 
 // Download fetches a single video (or its audio, see DownloadOptions.OutputFormat) from url and returns the path to
 // the resulting file - a single file in [os.TempDir] with a unique name.
@@ -161,7 +171,8 @@ func (y YtDlp) Download( //nolint:funlen
 		"--abort-on-unavailable-fragments", // never emit a truncated file
 		"--paths", tmpDir,                  // download into the temp dir
 		"--output", "result.%(ext)s", // yt-dlp picks the extension based on the final format
-		"--no-simulate",              // --print would otherwise imply --simulate
+		"--no-simulate",            // force disabling simulation
+		"--quiet", "--no-progress", // just in case
 		"--print", `after_move:%()j`, // print the whole infodict as JSON after the file is moved to its final location
 	)
 
@@ -171,9 +182,15 @@ func (y YtDlp) Download( //nolint:funlen
 
 	if opts.OutputFormat != "" {
 		switch opts.OutputFormat {
-		case "aac", "alac", "flac", "m4a", "mp3", "opus", "vorbis", "wav": // audio - extract + (re)encode
+		case "aac", "alac", "flac", "m4a", "mp3", "opus", "vorbis", "wav": // audio extract (copy or re-encode)
 			args = append(args, "--extract-audio", "--audio-format", opts.OutputFormat)
-		default: // video container - use it when muxing DASH (merge) and/or remux a single file into it
+		case FormatMP4, "mov": // mp4-family (prefer h264/aac so the remux stays a stream copy, not transcode)
+			args = append(args, "--format-sort", "vcodec:h264,acodec:aac",
+				"--merge-output-format", opts.OutputFormat, "--remux-video", opts.OutputFormat)
+		case "webm": // prefer the native webm stack (vp9/opus)
+			args = append(args, "--format-sort", "vcodec:vp9,acodec:opus",
+				"--merge-output-format", "webm", "--remux-video", "webm")
+		default: // other containers (mkv/avi/flv) - no codec preference (use it when muxing DASH and/or remux)
 			args = append(args, "--merge-output-format", opts.OutputFormat, "--remux-video", opts.OutputFormat)
 		}
 	}
