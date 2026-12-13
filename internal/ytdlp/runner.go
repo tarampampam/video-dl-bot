@@ -35,6 +35,8 @@ type ExitError struct {
 	Stderr []byte // whatever the process wrote to stderr
 }
 
+var _ error = (*ExitError)(nil) // ensure interface compliance
+
 // Error implements the error interface.
 func (e *ExitError) Error() string { return fmt.Sprintf("process exited with code %d", e.Code) }
 
