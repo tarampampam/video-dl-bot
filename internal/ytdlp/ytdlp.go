@@ -111,6 +111,7 @@ type (
 	DownloadedMeta struct {
 		Filesize int64         // size of the downloaded file on disk, in bytes
 		Title    string        // human-readable title
+		ID       string        // unique video ID (e.g. YouTube's "dQw4w9WgXcQ")
 		Duration time.Duration // media duration (zero if unknown)
 	}
 )
@@ -265,7 +266,7 @@ func (y YtDlp) Download( //nolint:funlen
 		return "", nil, fmt.Errorf("stat result file: %w", statErr)
 	}
 
-	meta := &DownloadedMeta{Filesize: stat.Size(), Title: info.Title}
+	meta := &DownloadedMeta{Filesize: stat.Size(), Title: info.Title, ID: info.ID}
 
 	if info.Duration != nil {
 		meta.Duration = time.Duration(*info.Duration * float64(time.Second))
