@@ -21,6 +21,7 @@ AGENTS.md
 *.env
 *.mp4
 *.mp3
+/cookies.txt
 /temp
 /tmp
 /*-old
