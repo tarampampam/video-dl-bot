@@ -116,11 +116,14 @@ jobs:
       - uses: helm/kind-action@v1
       - uses: azure/setup-helm@v5
       - name: Install the chart
+        working-directory: ./deploy/helm
         run: |
-          helm install --debug video-dl-bot ./deploy/helm \
+          helm install --debug \
             --set image.repository=traefik/whoami \
             --set image.tag=v1.12.0 \
             --set-json 'deployment.args=["--port","8080"]' \
-            --wait --timeout 90s
+            --wait \
+            --timeout 90s \
+            video-dl-bot .
       - if: failure()
         run: kubectl describe pods -l app.kubernetes.io/name=video-dl-bot
