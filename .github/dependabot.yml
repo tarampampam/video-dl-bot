@@ -28,5 +28,5 @@ updates:
   - package-ecosystem: pip
     directory: /
     schedule: {interval: daily, time: '02:00', timezone: 'Etc/UTC'}
-    allow: [{dependency-name: yt-dlp}]
+    groups: {pip: {patterns: ['*']}}
     assignees: [tarampampam]

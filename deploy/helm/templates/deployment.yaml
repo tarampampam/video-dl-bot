@@ -1,0 +1,196 @@
+{{- if .Values.deployment.enabled }}
+{{- $fullname := include "video-dl-bot.fullname" . -}}
+{{- $cfg := .Values.config -}}
+{{- $cookiesSecret := $cfg.cookies.existingSecret -}}
+{{- $cookiesMountDir := "/cookies" -}}
+{{- $cookiesMountFile := "/cookies/cookies.txt" -}}
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: {{ $fullname }}
+  namespace: {{ include "video-dl-bot.namespace" . }}
+  labels:
+    {{- include "video-dl-bot.commonLabels" . | nindent 4 }}
+
+spec:
+  replicas: 1 # hardcoded: the bot long-polls Telegram (getUpdates); a 2nd replica would cause HTTP 409
+  {{- with .Values.deployment.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "video-dl-bot.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.deployment.podAnnotations }}
+      annotations:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "video-dl-bot.commonLabels" . | nindent 8 }}
+        {{- with .Values.deployment.labels }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.deployment.imagePullSecrets }}
+      imagePullSecrets:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
+      {{- with .Values.deployment.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $fullname }}
+          {{- with .Values.deployment.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy | default "IfNotPresent" }}
+          ports:
+            - name: http
+              containerPort: {{ $cfg.httpPort | default 8080 }}
+              protocol: TCP
+          env:
+            {{- include "video-dl-bot.envVar" (list "TG_BOT_TOKEN" $cfg.botToken) }}
+            {{- with $cfg.ytDlpBin }}
+            - name: YTDLP_BIN_PATH
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $cfg.jsRuntimes }}
+            - name: JS_RUNTIMES
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" $cfg.maxConcurrentDownloads) }}
+            - name: MAX_CONCURRENT_DOWNLOADS
+              value: {{ $cfg.maxConcurrentDownloads | int | quote }}
+            {{- end }}
+            {{- with $cfg.ignoreConfig }}
+            - name: IGNORE_CONFIG
+              value: {{ . | quote }}
+            {{- end }}
+            {{- include "video-dl-bot.envVar" (list "TG_ADMIN_IDS" $cfg.adminIds) }}
+            {{- with $cfg.respondAdminsOnly }}
+            - name: TG_RESPOND_ADMINS_ONLY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" $cfg.httpAddr) }}
+            - name: HTTP_ADDR
+              value: {{ $cfg.httpAddr | quote }}
+            {{- end }}
+            {{- with $cfg.httpPort }}
+            - name: HTTP_PORT
+              value: {{ . | int | quote }}
+            {{- end }}
+            {{- if $cookiesSecret }}
+            - name: COOKIES_FILE
+              value: {{ $cookiesMountFile | quote }}
+            {{- else if $cfg.cookies.filePath }}
+            - name: COOKIES_FILE
+              value: {{ $cfg.cookies.filePath | quote }}
+            {{- end }}
+          {{- with .Values.deployment.env }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+          {{- end }}
+          {{- with .Values.deployment.envFrom }}
+          envFrom:
+            {{- tpl (toYaml .) $ | nindent 12 }}
+          {{- end }}
+          {{- with .Values.deployment.args }}
+          args:
+            {{- tpl (toYaml .) $ | nindent 12 }}
+          {{- end }}
+          {{- with .Values.deployment.startupProbe }}
+          {{- if .enabled }}
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: {{ .initialDelaySeconds }}
+            periodSeconds: {{ .periodSeconds }}
+            timeoutSeconds: {{ .timeoutSeconds }}
+            failureThreshold: {{ .failureThreshold }}
+          {{- end }}
+          {{- end }}
+          {{- with .Values.deployment.livenessProbe }}
+          {{- if .enabled }}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: {{ .initialDelaySeconds }}
+            periodSeconds: {{ .periodSeconds }}
+            timeoutSeconds: {{ .timeoutSeconds }}
+            failureThreshold: {{ .failureThreshold }}
+          {{- end }}
+          {{- end }}
+          {{- with .Values.deployment.readinessProbe }}
+          {{- if .enabled }}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: {{ .initialDelaySeconds }}
+            periodSeconds: {{ .periodSeconds }}
+            timeoutSeconds: {{ .timeoutSeconds }}
+            failureThreshold: {{ .failureThreshold }}
+          {{- end }}
+          {{- end }}
+          {{- with .Values.deployment.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if or .Values.deployment.tmpDir.enabled $cookiesSecret .Values.deployment.volumeMounts }}
+          volumeMounts:
+          {{- if .Values.deployment.tmpDir.enabled }}
+            - name: tmp
+              mountPath: /tmp
+          {{- end }}
+          {{- if $cookiesSecret }}
+            - name: cookies
+              mountPath: {{ $cookiesMountDir }}
+              readOnly: true
+          {{- end }}
+          {{- with .Values.deployment.volumeMounts }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+          {{- end }}
+          {{- end }}
+      {{- if or .Values.deployment.tmpDir.enabled $cookiesSecret .Values.deployment.volumes }}
+      volumes:
+      {{- if .Values.deployment.tmpDir.enabled }}
+        - name: tmp
+          {{- if or .Values.deployment.tmpDir.medium .Values.deployment.tmpDir.sizeLimit }}
+          emptyDir:
+            {{- with .Values.deployment.tmpDir.medium }}
+            medium: {{ . }}
+            {{- end }}
+            {{- with .Values.deployment.tmpDir.sizeLimit }}
+            sizeLimit: {{ . }}
+            {{- end }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+      {{- end }}
+      {{- if $cookiesSecret }}
+        - name: cookies
+          secret:
+            secretName: {{ $cookiesSecret.name }}
+            items:
+              - key: {{ $cookiesSecret.key | default "cookies.txt" }}
+                path: cookies.txt
+      {{- end }}
+      {{- with .Values.deployment.volumes }}
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
+      {{- end }}
+      {{- with .Values.deployment.nodeSelector }}
+      nodeSelector:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
+      {{- with .Values.deployment.affinity }}
+      affinity:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
+      {{- with .Values.deployment.tolerations }}
+      tolerations:
+        {{- tpl (toYaml .) $ | nindent 8 }}
+      {{- end }}
+{{- end }}

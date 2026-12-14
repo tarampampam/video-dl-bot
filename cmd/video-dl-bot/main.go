@@ -2,33 +2,26 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
 
-	"gh.tarampamp.am/video-dl-bot/internal/cli"
+	"gh.tarampamp.am/video-dl-bot/v2/cmd/video-dl-bot/app"
 )
 
 func main() {
-	if err := run(); err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, "error: "+err.Error())
+	if err := run(context.Background()); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
 
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	// create a context that is canceled when the user interrupts the program
-	var ctx, cancel = signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer cancel()
+func run(ctx context.Context) error {
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	if len(os.Args) < 1 {
-		return errors.New("missing application name")
-	}
-
-	// run the CLI application
-	return cli.NewApp(filepath.Base(os.Args[0])).Run(ctx, os.Args[1:])
+	return app.NewApp(filepath.Base(os.Args[0])).Run(ctx, os.Args[1:])
 }
