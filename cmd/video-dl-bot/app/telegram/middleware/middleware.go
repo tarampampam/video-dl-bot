@@ -63,6 +63,7 @@ func NewAuthMiddleware(ctx context.Context, log *slog.Logger, adminIDs []int64) 
 
 const isAdminCtxKey = "__middleware_is_admin__"
 
+// IsAdminFromContext returns true if the sender is an admin, false otherwise.
 func IsAdminFromContext(c tele.Context) bool {
 	if v := c.Get(isAdminCtxKey); v != nil {
 		if isAdmin, ok := v.(bool); ok {

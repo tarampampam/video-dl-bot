@@ -12,6 +12,7 @@ import (
 func NewHandler() tele.HandlerFunc {
 	return func(c tele.Context) error {
 		who := "mr. Incognito"
+
 		if user := c.Sender(); user != nil {
 			switch {
 			case strings.TrimSpace(user.Username) != "":

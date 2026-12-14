@@ -8,12 +8,12 @@ import (
 
 	"gh.tarampamp.am/video-dl-bot/v2/cmd/video-dl-bot/app/telegram/handlers/download"
 	"gh.tarampamp.am/video-dl-bot/v2/cmd/video-dl-bot/app/telegram/handlers/start"
-	"gh.tarampamp.am/video-dl-bot/v2/cmd/video-dl-bot/app/telegram/handlers/version"
 	"gh.tarampamp.am/video-dl-bot/v2/cmd/video-dl-bot/app/telegram/middleware"
 	"gh.tarampamp.am/video-dl-bot/v2/internal/bot"
 	"gh.tarampamp.am/video-dl-bot/v2/internal/ytdlp"
 )
 
+// RegisterHandlers registers the bot commands and message handlers with the provided Telegram bot instance.
 func RegisterHandlers(
 	ctx context.Context,
 	log *slog.Logger,
@@ -24,7 +24,7 @@ func RegisterHandlers(
 	jsRuntimes string,
 	ignoreConfig bool,
 	adminIDs []int64,
-	onlyForAdmins bool,
+	respondAdminsOnly bool,
 ) error {
 	mw := []tele.MiddlewareFunc{
 		middleware.NewRecoverMiddleware(ctx, log),
@@ -32,9 +32,20 @@ func RegisterHandlers(
 		middleware.NewInjectIsAdminIntoContextMiddleware(adminIDs),
 	}
 
-	if onlyForAdmins {
+	if respondAdminsOnly {
 		mw = append(mw, middleware.NewAuthMiddleware(ctx, log, adminIDs))
 	}
+
+	downloadHandler := download.NewHandler(
+		ctx,
+		log,
+		maxConcurrent,
+		yt,
+		cookiesFile,
+		jsRuntimes,
+		2*1024*1024, //nolint:mnd // 2 GiB
+		ignoreConfig,
+	)
 
 	if err := b.RegisterCommands([]bot.Command{
 		{
@@ -44,28 +55,17 @@ func RegisterHandlers(
 			Middleware:  mw,
 		},
 		{
-			Text:        "version",
-			Description: "Get the current version of the bot and the most important dependencies",
-			Handler:     version.NewHandler(ctx, yt),
+			Text:        "dl",
+			Description: "Download a video (or audio) from a given URL",
+			Handler:     downloadHandler,
 			Middleware:  mw,
+			AllChats:    true,
 		},
 	}); err != nil {
 		return err
 	}
 
-	if err := b.RegisterMessageHandler(
-		download.NewHandler(
-			ctx,
-			log,
-			maxConcurrent,
-			yt,
-			cookiesFile,
-			jsRuntimes,
-			2*1024*1024, // 2 GiB
-			ignoreConfig,
-		),
-		mw...,
-	); err != nil {
+	if err := b.RegisterMessageHandler(downloadHandler, mw...); err != nil {
 		return err
 	}
 

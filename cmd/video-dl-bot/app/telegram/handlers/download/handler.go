@@ -48,7 +48,7 @@ func NewHandler(
 
 		link, linkErr := ExtractLink(c.Text())
 		if linkErr != nil {
-			_ = tt.React(c, tt.ReactEmojiThumbsDown)
+			_ = tt.React(c, tt.ReactEmojiThumbsDown) //nolint:errcheck
 
 			return tt.SendRichMarkdown(c, wrongUsage)
 		}
@@ -58,7 +58,7 @@ func NewHandler(
 		}
 		defer limiter.Release()
 
-		defer func() { _ = tt.ClearReactions(c) }()
+		defer func() { _ = tt.ClearReactions(c) }() //nolint:errcheck
 
 		filePath, meta, dlErr := download(ctx, c, log, link, yt, ytdlp.DownloadOptions{
 			MaxFileSizeKiB: maxVideoSizeKiB,
@@ -91,8 +91,8 @@ func download(
 	defer cancel()
 
 	// keep the chat action alive and ack the message while the download runs
-	_ = tt.Notify(ctx, c, tele.RecordingVideo)
-	_ = tt.React(c, tt.ReactEmojiThumbsUp)
+	_ = tt.Notify(ctx, c, tele.RecordingVideo) //nolint:errcheck
+	_ = tt.React(c, tt.ReactEmojiThumbsUp)     //nolint:errcheck
 
 	filePath, meta, dlErr := yt.Download(ctx, link.String(), opts)
 	if dlErr != nil {
@@ -181,9 +181,9 @@ func upload(
 	ctx, cancel := context.WithTimeout(ctx, time.Hour) // limit the upload time to 1 hour
 	defer cancel()
 
-	_ = tt.Notify(ctx, c, tele.UploadingVideo) // switch the chat action to "uploading video"
+	_ = tt.Notify(ctx, c, tele.UploadingVideo) //nolint:errcheck // switch the chat action to "uploading video"
 
-	videoSizeMiB := float64(meta.Filesize) / 1024 / 1024
+	videoSizeMiB := float64(meta.Filesize) / 1024 / 1024 //nolint:mnd // convert bytes to MiB
 
 	if videoSizeMiB <= 50 { //nolint:mnd // telegram bot upload limit, treated as 50 MiB here
 		if err := c.Send(&tele.Video{File: tele.FromReader(f)}); err != nil {
@@ -216,7 +216,8 @@ func upload(
 	}
 
 	// keep every successful link, skip hosts that failed
-	links := make([]*url.URL, 0, 3)
+	links := make([]*url.URL, 0, 3) //nolint:mnd // 3 is a fixed number of uploaders we use
+
 	for uploadedUrl, err := range upIter {
 		if err != nil {
 			log.Warn("Failed to upload video to one of the file-share services",
@@ -262,7 +263,7 @@ func upload(
 
 // strToMD5 returns the hex-encoded MD5 of s.
 func strToMD5(s string) string {
-	hash := md5.Sum([]byte(s))
+	hash := md5.Sum([]byte(s)) //nolint:gosec // used for generating a hash, not for security purposes
 
 	return hex.EncodeToString(hash[:])
 }

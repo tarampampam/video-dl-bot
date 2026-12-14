@@ -216,6 +216,10 @@ func (t *Telegram) Start() error {
 func (t *Telegram) Ping() error {
 	bot, err := t.botWithLock()
 	if err != nil {
+		if errors.Is(err, telebot.ErrNotFound) || errors.Is(err, telebot.ErrUnauthorized) {
+			return errors.New("invalid Telegram bot token")
+		}
+
 		return err
 	}
 
