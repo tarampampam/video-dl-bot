@@ -98,6 +98,7 @@ jobs:
           context: .
           file: Dockerfile
           push: false
+          load: true
           platforms: ${{ matrix.platform }}
           tags: app:ci
       - run: docker run --rm --entrypoint yt-dlp app:ci --version
@@ -105,3 +106,21 @@ jobs:
       - run: docker run --rm --entrypoint ffprobe app:ci -version
       - run: docker run --rm --entrypoint deno app:ci --version
       - run: docker run --rm --entrypoint video-dl-bot app:ci --version
+
+  chart-install:
+    name: Install the chart (kind)
+    runs-on: ubuntu-latest
+    needs: [chart-lint]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: helm/kind-action@v1
+      - uses: azure/setup-helm@v5
+      - name: Install the chart
+        run: |
+          helm install video-dl-bot ./deploy/helm \
+            --set image.repository=traefik/whoami \
+            --set image.tag=v1.10.1 \
+            --set-json 'deployment.args=["--port","8080"]' \
+            --wait --timeout 90s
+      - if: failure()
+        run: kubectl describe pods -l app.kubernetes.io/name=video-dl-bot
