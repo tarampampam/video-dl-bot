@@ -175,7 +175,6 @@
       "additionalProperties": false
     }
   },
-  "additionalProperties": false,
 
   "definitions": {
     "NonEmptyString": {"type": "string", "minLength": 1},
