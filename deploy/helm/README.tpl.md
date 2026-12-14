@@ -1,16 +1,60 @@
 ## Installing the chart
 
 ```shell
-# Install a specific version
+# install a specific version
 helm install video-dl-bot oci://ghcr.io/tarampampam/video-dl-bot/charts/video-dl-bot \
   --namespace video-dl-bot --create-namespace \
   --version {{ template "chart.version" . }}
 
-# Install with custom values file
+# install with custom values file
 helm install video-dl-bot oci://ghcr.io/tarampampam/video-dl-bot/charts/video-dl-bot \
   --namespace video-dl-bot --create-namespace \
   --version {{ template "chart.version" . }} \
   --values my-values.yaml
+```
+
+### Installing from scratch
+
+```shell
+# 1. create namespace
+kubectl create namespace video-dl-bot
+
+# 2. store bot token (required) + admin IDs (optional) - one Secret, two keys
+kubectl create secret generic video-dl-bot --namespace video-dl-bot \
+  --from-literal=token='123456789:AA...' \
+  --from-literal=admins='5551231234,5553213210'
+
+# 3. create cookies file (optional)
+kubectl create secret generic video-dl-bot-cookies --namespace video-dl-bot \
+  --from-file=cookies.txt=./cookies.txt
+```
+
+Point the chart at those Secrets:
+
+```yaml
+# file: my-values.yaml
+
+config:
+  botToken:
+    valueFrom:
+      secretKeyRef: {name: video-dl-bot, key: token}
+  adminIds:
+    valueFrom:
+      secretKeyRef: {name: video-dl-bot, key: admins}
+  respondAdminsOnly: true # answer only the admins above
+  cookies:
+    existingSecret: {name: video-dl-bot-cookies, key: cookies.txt}
+```
+
+Install into the namespace you just created:
+
+```shell
+helm install video-dl-bot oci://ghcr.io/tarampampam/video-dl-bot/charts/video-dl-bot \
+  --namespace video-dl-bot \
+  --version {{ template "chart.version" . }} \
+  --values my-values.yaml
+
+kubectl --namespace video-dl-bot rollout status deploy/video-dl-bot
 ```
 
 ## Upgrading
