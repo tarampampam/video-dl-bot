@@ -175,6 +175,30 @@ cookies, you may only be able to download a few videos before encountering error
 
 For more details on authentication and cookies, see the [yt-dlp FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ).
 
+## 🔧 Development
+
+### Requirements
+
+- [**Go 1.27+**](https://go.dev/doc/install) for building from source and running tests
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases/latest) for downloading videos
+- [ffmpeg/ffprobe](https://github.com/yt-dlp/FFmpeg-Builds/releases/latest) for video videos postprocessing (yt-dlp's dependency)
+- [deno](https://github.com/denoland/deno/releases/latest) for running JavaScript code in yt-dlp (yt-dlp's dependency)
+- Optional: [golangci-lint](https://golangci-lint.run/docs/welcome/install/local/) for linting
+- Optional: [docker](https://docs.docker.com/engine/install/debian/#install-using-the-convenience-script) for testing
+  the Docker image locally
+- Optional: [helm](https://helm.sh/docs/intro/install/) + [kind](https://kind.sigs.k8s.io/docs/user/quick-start/) + docker
+  for testing the Helm chart locally in Kubernetes
+- Optional: [helm-docs](https://github.com/norwoodj/helm-docs/releases/latest) for generating Helm chart documentation
+
+**Commands**:
+
+```shell
+go build ./cmd/video-dl-bot/ # build the app
+go test -race ./...          # run all tests
+golangci-lint run --fix      # lint the code and apply any available auto fixes
+helm-docs -c ./deploy/helm/ -t README.tpl.md -o README.md # regenerate chart readme file
+```
+
 ## 👾 Support
 
 [![Issues][badge-issues]][issues]

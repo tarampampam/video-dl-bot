@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gh.tarampamp.am/video-dl-bot/v2/cmd/video-dl-bot/app/telegram"
+	"gh.tarampamp.am/video-dl-bot/v2/internal/appmeta"
 	"gh.tarampamp.am/video-dl-bot/v2/internal/bot"
 	"gh.tarampamp.am/video-dl-bot/v2/internal/ytdlp"
 )
@@ -58,6 +59,15 @@ func (a *App) initFlags(args []string) error { //nolint:funlen
 		adminIDsStr string
 	)
 
+	flags.Usage = func() {
+		out := flags.Output()
+		_, _ = fmt.Fprintf(out, "Telegram bot that downloads videos via yt-dlp.\n\n")
+		_, _ = fmt.Fprintf(out, "Version: %s\n\n", appmeta.Version())
+		_, _ = fmt.Fprintf(out, "Usage:\n  %s [options]\n\nOptions:\n", a.name)
+
+		flags.PrintDefaults()
+	}
+
 	flags.StringVar(
 		&a.flags.botToken,
 		"bot-token",
@@ -91,7 +101,7 @@ func (a *App) initFlags(args []string) error { //nolint:funlen
 	flags.BoolVar(
 		&a.flags.ignoreConfig,
 		"ignore-config",
-		envOrBool(envIgnoreConfig, false),
+		envOrBool(envIgnoreConfig),
 		"Ignore the yt-dlp configuration file (if it exists in the system) [$"+envIgnoreConfig.String()+"]",
 	)
 	flags.StringVar(
@@ -103,7 +113,7 @@ func (a *App) initFlags(args []string) error { //nolint:funlen
 	flags.BoolVar(
 		&a.flags.respondAdminsOnly,
 		"tg-respond-admins-only",
-		envOrBool(envRespondAdminsOnly, false),
+		envOrBool(envRespondAdminsOnly),
 		"Whether the bot should respond only to admins [$"+envRespondAdminsOnly.String()+"]",
 	)
 	flags.StringVar(
@@ -217,6 +227,11 @@ func (a *App) Run(ctx context.Context, args []string) error { //nolint:funlen
 
 	yt := ytdlp.New(ytdlp.WithBin(a.flags.ytdlpBin))
 
+	ytVersion, ytErr := yt.Version(ctx)
+	if ytErr != nil {
+		return fmt.Errorf("yt-dlp version check: %w", ytErr)
+	}
+
 	tgLog := log.With(slog.String("scope", "telegram-bot"))
 
 	tgBot := bot.NewTelegram(a.flags.botToken, tgLog)
@@ -229,6 +244,7 @@ func (a *App) Run(ctx context.Context, args []string) error { //nolint:funlen
 	}
 
 	log.Info("Initialization complete",
+		slog.String("ytdlp_version", ytVersion),
 		slog.String("ytdlp_bin", a.flags.ytdlpBin),
 		slog.String("cookies_file", a.flags.cookiesFile),
 		slog.String("js_runtimes", a.flags.jsRuntimes),
@@ -254,6 +270,8 @@ func (a *App) Run(ctx context.Context, args []string) error { //nolint:funlen
 	); err != nil {
 		return fmt.Errorf("registering Telegram handlers: %w", err)
 	}
+
+	tgLog.Info("Starting Telegram bot")
 
 	if err := tgBot.Start(); err != nil {
 		return fmt.Errorf("starting Telegram bot: %w", err)

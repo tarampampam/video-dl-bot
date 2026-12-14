@@ -1,0 +1,19 @@
+{{ .Chart.Name }} v{{ .Chart.AppVersion }} deployed as release "{{ .Release.Name }}" in namespace "{{ include "video-dl-bot.namespace" . }}".
+
+The bot talks to Telegram over long-polling (getUpdates) - there is no inbound Service/Ingress. The HTTP
+server on port {{ .Values.config.httpPort | default 8080 }} serves /healthz and is used only by the probes.
+{{- if not .Values.config.botToken }}
+
+[WARN] `config.botToken` is not set. The bot validates the token against the Telegram API at startup and
+       exits on failure, so the pod will be stuck in CrashLoopBackOff until you provide a valid token.
+{{- end }}
+{{- if and .Values.config.respondAdminsOnly (not .Values.config.adminIds) }}
+
+[WARN] `config.respondAdminsOnly` is true but `config.adminIds` is empty - the bot will respond to no one.
+{{- end }}
+
+[INFO] The health server comes up only AFTER the token is validated, so the pod stays NotReady until the bot
+       is actually running. Watch it come up:
+
+  kubectl -n {{ include "video-dl-bot.namespace" . }} rollout status deploy/{{ include "video-dl-bot.fullname" . }}
+  kubectl -n {{ include "video-dl-bot.namespace" . }} logs deploy/{{ include "video-dl-bot.fullname" . }} -f

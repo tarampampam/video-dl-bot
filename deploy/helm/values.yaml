@@ -1,0 +1,154 @@
+# yaml-language-server: $schema=./values.schema.json
+
+# -- (string) Override the fully-qualified release name (the default is the release name + chart name).
+fullnameOverride: null
+# -- (string) Override the chart name (`video-dl-bot` by default).
+nameOverride: null
+# -- (string) Override the namespace the resources are deployed into (defaults to the release namespace).
+namespaceOverride: null
+
+image:
+  # -- The image repository to pull from.
+  repository: ghcr.io/tarampampam/video-dl-bot
+  # -- The image pull policy (`Always`, `IfNotPresent` or `Never`).
+  pullPolicy: IfNotPresent
+  # -- (string) The image tag to use (defaults to the chart `appVersion`).
+  tag: null
+
+deployment:
+  # -- Render the Deployment (disable to only create the Secret/other resources).
+  enabled: true
+  # -- (object) Additional pod annotations (supports templating).
+  podAnnotations: {}
+  # -- (object) Additional pod labels (supports templating).
+  labels: {}
+  # -- (array) Image pull secrets for private registries (supports templating).
+  imagePullSecrets: []
+
+  # -- (object) Pod-level security context. Valid at the pod level only.
+  # @default -- *runAsNonRoot, uid/gid/fsGroup 10001, seccomp RuntimeDefault*
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001  # as defined in the Dockerfile
+    runAsGroup: 10001 # as defined in the Dockerfile
+    fsGroup: 10001    # own mounted volumes (e.g. the cookies Secret) by the app group
+    seccompProfile: {type: RuntimeDefault}
+
+  # -- (object) Container-level security context. The app writes only to /tmp (an emptyDir), so the root filesystem
+  # stays read-only.
+  # @default -- *readOnlyRootFilesystem, drop ALL caps, no privilege escalation*
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001  # as defined in the Dockerfile
+    runAsGroup: 10001 # as defined in the Dockerfile
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    privileged: false
+    capabilities: {drop: [ALL]}
+
+  # -- (object) Deployment update strategy. maxSurge is 0 so the old pod is gone before a new one starts - two pods
+  # must never long-poll at the same time (Telegram 409).
+  # @default -- *RollingUpdate, maxSurge 0 / maxUnavailable 1*
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+
+  # -- (object) Resource requests/limits (1536Mi == 5 concurrent downloads, picked empirically).
+  # @default -- *requests memory 256Mi / limits memory 1536Mi*
+  resources:
+    requests: {memory: 256Mi}
+    limits: {memory: 1536Mi}
+
+  # -- (object) Startup probe (HTTP GET /healthz).
+  # @default -- *failureThreshold 30 @ period 3s (~90s budget)*
+  startupProbe:
+    enabled: true
+    initialDelaySeconds: 1
+    periodSeconds: 3
+    timeoutSeconds: 3
+    failureThreshold: 30
+
+  # -- (object) Liveness probe (HTTP GET /healthz). Restarts the pod if the bot hangs.
+  # @default -- *every 10s, failureThreshold 3*
+  livenessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+  # -- (object) Readiness probe (HTTP GET /healthz).
+  # @default -- *every 10s, failureThreshold 3*
+  readinessProbe:
+    enabled: true
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+  # -- (object) emptyDir mounted at /tmp. Required because the root filesystem is read-only - the app, yt-dlp and
+  # ffmpeg write downloads and caches only under /tmp. Set `sizeLimit` to cap on-disk size, or `medium: Memory` to
+  # back it with tmpfs (counts against the memory limit).
+  # @default -- *emptyDir at /tmp (enabled, no size cap, disk-backed)*
+  tmpDir:
+    enabled: true
+    sizeLimit: null
+    medium: null
+
+  # -- (array) Additional volumes (supports templating). Pair with `volumeMounts` to e.g. mount your own cookies file
+  # and point `config.cookies.filePath` at it.
+  volumes: []
+  # -- (array) Additional volume mounts (supports templating).
+  volumeMounts: []
+  # -- (object) Node selector (supports templating).
+  nodeSelector: {}
+  # -- (object) Affinity rules (supports templating).
+  affinity: {}
+  # -- (array) Tolerations (supports templating).
+  tolerations: []
+  # -- (array) Extra environment variables appended verbatim to the container (supports templating).
+  env: []
+  # -- (array) Extra `envFrom` sources (configMapRef/secretRef, supports templating).
+  envFrom: []
+  # -- (array) Extra arguments passed to the container (supports templating).
+  args: []
+
+config:
+  # -- (string/object) Telegram bot token (required). A plain string is rendered as the env value directly. Pass an
+  # object to source it yourself, e.g. `{valueFrom: {secretKeyRef: {name: my-secret, key: token}}}`.
+  botToken: null
+  # -- (string) Use a specific yt-dlp binary instead of searching PATH (the image already bundles one).
+  ytDlpBin: null
+  # -- (string) Comma-separated external JS runtimes for yt-dlp (the image already bundles `deno`).
+  # See https://github.com/yt-dlp/yt-dlp/wiki/EJS
+  jsRuntimes: null
+  # -- (int) Maximum number of concurrent downloads (0 = unlimited).
+  # @default -- 5 (app default)
+  maxConcurrentDownloads: null
+  # -- (bool) Ignore the system yt-dlp configuration file for reproducible runs.
+  # @default -- false (app default)
+  ignoreConfig: null
+  # -- (string/object) Comma-separated Telegram admin account IDs (e.g. "5551231234,5553213210").
+  adminIds: null
+  # -- (bool) Respond only to admin users (requires `adminIds`).
+  # @default -- false (app default)
+  respondAdminsOnly: null
+  # -- (string) Health HTTP server listen address (empty disables it; keep enabled while probes are on).
+  # @default -- 0.0.0.0 (app default)
+  httpAddr: null
+  # -- (int) Health HTTP server port (also used by the probes).
+  httpPort: 8080
+  # -- Cookies is the file in Netscape/Mozilla cookie jar format. It is used by yt-dlp to access sites that require
+  # authentication. It MUST start with the header line "# HTTP Cookie File" or "# Netscape HTTP Cookie File".
+  #
+  # See https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp for more information.
+  cookies:
+    # -- (object) Mount an existing Secret as the cookies file - the chart mounts it read-only and sets
+    # `COOKIES_FILE` for you. You own the Secret (create it manually, via Vault/External-Secrets/sealed-secrets, etc.),
+    # the chart never stores the content. Takes precedence over `filePath`.
+    # Shape: `{name: my-cookies, key: cookies.txt}` (`key` defaults to `cookies.txt`).
+    existingSecret: null
+    # -- (string) Path to a cookies file you provide yourself (baked into the image, or mounted via
+    # `deployment.volumes`/`volumeMounts`). Only sets `COOKIES_FILE` to this path.
+    # Ignored when `existingSecret` is set.
+    filePath: null

@@ -35,17 +35,17 @@ func envOrUint(name evnVar, fallback uint) uint {
 	return uint(u)
 }
 
-// envOrBool returns the parsed bool from the named environment variable, or fallback if the variable is unset or
-// its value is not a valid bool.
-func envOrBool(name evnVar, fallback bool) bool {
+// envOrBool returns the parsed bool from the named environment variable, or false if the variable is unset or its
+// value is not a valid bool.
+func envOrBool(name evnVar) bool {
 	v, ok := os.LookupEnv(name.String())
 	if !ok {
-		return fallback
+		return false
 	}
 
 	b, err := strconv.ParseBool(v)
 	if err != nil {
-		return fallback
+		return false
 	}
 
 	return b

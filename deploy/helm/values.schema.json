@@ -1,0 +1,395 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "fullnameOverride": {"$ref": "#/definitions/NullableNonEmptyString"},
+    "nameOverride": {"$ref": "#/definitions/NullableNonEmptyString"},
+    "namespaceOverride": {"$ref": "#/definitions/NullableNonEmptyString"},
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {"$ref": "#/definitions/NonEmptyString"},
+        "pullPolicy": {"oneOf": [{"type": "string", "enum": ["Always", "IfNotPresent", "Never"]}, {"type": "null"}]},
+        "tag": {"$ref": "#/definitions/NullableNonEmptyString"}
+      },
+      "additionalProperties": false
+    },
+    "deployment": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "podAnnotations": {"$ref": "#/definitions/StringMap"},
+        "labels": {"$ref": "#/definitions/StringMap"},
+        "imagePullSecrets": {
+          "description": "Kubernetes LocalObjectReference list (core/v1)",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"name": {"$ref": "#/definitions/NonEmptyString"}},
+            "required": ["name"],
+            "additionalProperties": false
+          }
+        },
+        "podSecurityContext": {
+          "description": "Kubernetes PodSecurityContext (core/v1); pod-level fields only",
+          "type": "object",
+          "properties": {
+            "runAsNonRoot": {"type": "boolean"},
+            "runAsUser": {"type": "integer"},
+            "runAsGroup": {"type": "integer"},
+            "fsGroup": {"type": "integer"},
+            "fsGroupChangePolicy": {"type": "string", "enum": ["Always", "OnRootMismatch"]},
+            "supplementalGroups": {"type": "array", "items": {"type": "integer"}},
+            "seccompProfile": {"$ref": "#/definitions/SeccompProfile"},
+            "sysctls": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {"name": {"$ref": "#/definitions/NonEmptyString"}, "value": {"type": "string"}},
+                "required": ["name", "value"]
+              }
+            }
+          },
+          "propertyNames": {"not": {"enum": ["readOnlyRootFilesystem", "allowPrivilegeEscalation", "privileged", "capabilities", "procMount"]}}
+        },
+        "securityContext": {
+          "description": "Kubernetes SecurityContext (core/v1); container-level fields only",
+          "type": "object",
+          "properties": {
+            "runAsNonRoot": {"type": "boolean"},
+            "runAsUser": {"type": "integer"},
+            "runAsGroup": {"type": "integer"},
+            "readOnlyRootFilesystem": {"type": "boolean"},
+            "allowPrivilegeEscalation": {"type": "boolean"},
+            "privileged": {"type": "boolean"},
+            "capabilities": {
+              "type": "object",
+              "properties": {
+                "add": {"type": "array", "items": {"$ref": "#/definitions/NonEmptyString"}},
+                "drop": {"type": "array", "items": {"$ref": "#/definitions/NonEmptyString"}}
+              }
+            },
+            "seccompProfile": {"$ref": "#/definitions/SeccompProfile"},
+            "procMount": {"type": "string"}
+          },
+          "propertyNames": {"not": {"enum": ["fsGroup", "fsGroupChangePolicy", "supplementalGroups", "sysctls"]}}
+        },
+        "strategy": {
+          "description": "Kubernetes DeploymentStrategy (apps/v1)",
+          "type": "object",
+          "properties": {
+            "type": {"type": "string", "enum": ["RollingUpdate", "Recreate"]},
+            "rollingUpdate": {
+              "type": "object",
+              "properties": {
+                "maxUnavailable": {"$ref": "#/definitions/IntOrString"},
+                "maxSurge": {"$ref": "#/definitions/IntOrString"}
+              }
+            }
+          }
+        },
+        "resources": {
+          "description": "Kubernetes ResourceRequirements (core/v1)",
+          "type": "object",
+          "properties": {
+            "requests": {"$ref": "#/definitions/ResourceList"},
+            "limits": {"$ref": "#/definitions/ResourceList"}
+          }
+        },
+        "startupProbe": {"$ref": "#/definitions/Probe"},
+        "livenessProbe": {"$ref": "#/definitions/Probe"},
+        "readinessProbe": {"$ref": "#/definitions/Probe"},
+        "tmpDir": {
+          "description": "emptyDir at /tmp; `sizeLimit`/`medium` pass through to Kubernetes EmptyDirVolumeSource (core/v1)",
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "sizeLimit": {"oneOf": [{"$ref": "#/definitions/NonEmptyString"}, {"type": "null"}]},
+            "medium": {"oneOf": [{"type": "string", "enum": ["", "Memory"]}, {"type": "null"}]}
+          },
+          "additionalProperties": false
+        },
+        "volumes": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/Volume"}
+        },
+        "volumeMounts": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/VolumeMount"}
+        },
+        "nodeSelector": {"$ref": "#/definitions/StringMap"},
+        "affinity": {"$ref": "#/definitions/Affinity"},
+        "tolerations": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/Toleration"}
+        },
+        "env": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/ContainerEnvVar"}
+        },
+        "envFrom": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/EnvFromSource"}
+        },
+        "args": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/NonEmptyString"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "botToken": {"$ref": "#/definitions/StringOrEnv"},
+        "ytDlpBin": {"$ref": "#/definitions/NullableNonEmptyString"},
+        "jsRuntimes": {"$ref": "#/definitions/NullableNonEmptyString"},
+        "maxConcurrentDownloads": {"oneOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "ignoreConfig": {"oneOf": [{"type": "boolean"}, {"type": "null"}]},
+        "adminIds": {"$ref": "#/definitions/StringOrEnv"},
+        "respondAdminsOnly": {"oneOf": [{"type": "boolean"}, {"type": "null"}]},
+        "httpAddr": {"oneOf": [{"type": "string"}, {"type": "null"}]},
+        "httpPort": {"oneOf": [{"type": "integer", "minimum": 1, "maximum": 65535}, {"type": "null"}]},
+        "cookies": {
+          "type": "object",
+          "properties": {
+            "existingSecret": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {"$ref": "#/definitions/NonEmptyString"},
+                    "key": {"$ref": "#/definitions/NonEmptyString"}
+                  },
+                  "required": ["name"],
+                  "additionalProperties": false
+                },
+                {"type": "null"}
+              ]
+            },
+            "filePath": {"$ref": "#/definitions/NullableNonEmptyString"}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false,
+
+  "definitions": {
+    "NonEmptyString": {"type": "string", "minLength": 1},
+    "NullableNonEmptyString": {
+      "oneOf": [{"$ref": "#/definitions/NonEmptyString"}, {"type": "null"}]
+    },
+    "StringMap": {
+      "description": "Kubernetes string map (string -> string)",
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    },
+    "IntOrString": {
+      "description": "Kubernetes IntOrString (apimachinery)",
+      "oneOf": [{"type": "integer"}, {"$ref": "#/definitions/NonEmptyString"}]
+    },
+    "Quantity": {
+      "description": "Kubernetes Quantity (apimachinery), e.g. \"256Mi\", \"500m\"",
+      "oneOf": [{"type": "number"}, {"$ref": "#/definitions/NonEmptyString"}]
+    },
+    "ResourceList": {
+      "description": "Kubernetes ResourceList (core/v1)",
+      "type": "object",
+      "properties": {
+        "cpu": {"$ref": "#/definitions/Quantity"},
+        "memory": {"$ref": "#/definitions/Quantity"}
+      },
+      "additionalProperties": {"$ref": "#/definitions/Quantity"}
+    },
+    "KeySelector": {
+      "description": "Kubernetes SecretKeySelector/ConfigMapKeySelector (core/v1)",
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/definitions/NonEmptyString"},
+        "key": {"$ref": "#/definitions/NonEmptyString"},
+        "optional": {"type": "boolean"}
+      },
+      "required": ["name", "key"],
+      "additionalProperties": false
+    },
+    "EnvVarSource": {
+      "description": "Kubernetes EnvVarSource (core/v1); exactly one source",
+      "type": "object",
+      "properties": {
+        "secretKeyRef": {"$ref": "#/definitions/KeySelector"},
+        "configMapKeyRef": {"$ref": "#/definitions/KeySelector"},
+        "fieldRef": {
+          "description": "Kubernetes ObjectFieldSelector (core/v1)",
+          "type": "object",
+          "properties": {
+            "fieldPath": {"$ref": "#/definitions/NonEmptyString"},
+            "apiVersion": {"$ref": "#/definitions/NonEmptyString"}
+          },
+          "required": ["fieldPath"]
+        },
+        "resourceFieldRef": {
+          "description": "Kubernetes ResourceFieldSelector (core/v1)",
+          "type": "object",
+          "properties": {
+            "containerName": {"$ref": "#/definitions/NonEmptyString"},
+            "resource": {"$ref": "#/definitions/NonEmptyString"},
+            "divisor": {"$ref": "#/definitions/Quantity"}
+          },
+          "required": ["resource"]
+        }
+      },
+      "minProperties": 1,
+      "maxProperties": 1
+    },
+    "EnvVarValue": {
+      "description": "video-dl-bot.envVar passthrough object; exactly one of `value` or `valueFrom`",
+      "type": "object",
+      "properties": {
+        "value": {"type": "string"},
+        "valueFrom": {"$ref": "#/definitions/EnvVarSource"}
+      },
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false
+    },
+    "ContainerEnvVar": {
+      "description": "Kubernetes EnvVar (core/v1)",
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/definitions/NonEmptyString"},
+        "value": {"type": "string"},
+        "valueFrom": {"$ref": "#/definitions/EnvVarSource"}
+      },
+      "required": ["name"]
+    },
+    "StringOrEnv": {
+      "oneOf": [{"$ref": "#/definitions/NonEmptyString"}, {"type": "null"}, {"$ref": "#/definitions/EnvVarValue"}]
+    },
+    "SeccompProfile": {
+      "description": "Kubernetes SeccompProfile (core/v1)",
+      "type": "object",
+      "properties": {
+        "type": {"type": "string", "enum": ["RuntimeDefault", "Localhost", "Unconfined"]},
+        "localhostProfile": {"$ref": "#/definitions/NonEmptyString"}
+      },
+      "required": ["type"]
+    },
+    "Volume": {
+      "description": "Kubernetes Volume (core/v1); common sources only",
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/definitions/NonEmptyString"},
+        "secret": {
+          "type": "object",
+          "properties": {
+            "secretName": {"$ref": "#/definitions/NonEmptyString"},
+            "defaultMode": {"type": "integer"},
+            "optional": {"type": "boolean"}
+          }
+        },
+        "configMap": {
+          "type": "object",
+          "properties": {
+            "name": {"$ref": "#/definitions/NonEmptyString"},
+            "defaultMode": {"type": "integer"},
+            "optional": {"type": "boolean"}
+          }
+        },
+        "emptyDir": {
+          "type": "object",
+          "properties": {
+            "medium": {"type": "string", "enum": ["", "Memory"]},
+            "sizeLimit": {"$ref": "#/definitions/Quantity"}
+          }
+        },
+        "persistentVolumeClaim": {
+          "type": "object",
+          "properties": {
+            "claimName": {"$ref": "#/definitions/NonEmptyString"},
+            "readOnly": {"type": "boolean"}
+          },
+          "required": ["claimName"]
+        },
+        "hostPath": {
+          "type": "object",
+          "properties": {
+            "path": {"$ref": "#/definitions/NonEmptyString"},
+            "type": {"type": "string"}
+          },
+          "required": ["path"]
+        },
+        "projected": {"type": "object"}
+      },
+      "required": ["name"]
+    },
+    "VolumeMount": {
+      "description": "Kubernetes VolumeMount (core/v1)",
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/definitions/NonEmptyString"},
+        "mountPath": {"$ref": "#/definitions/NonEmptyString"},
+        "readOnly": {"type": "boolean"},
+        "subPath": {"$ref": "#/definitions/NonEmptyString"}
+      },
+      "required": ["name", "mountPath"]
+    },
+    "Toleration": {
+      "description": "Kubernetes Toleration (core/v1)",
+      "type": "object",
+      "properties": {
+        "key": {"type": "string"},
+        "operator": {"type": "string", "enum": ["Equal", "Exists"]},
+        "value": {"type": "string"},
+        "effect": {"type": "string", "enum": ["NoSchedule", "PreferNoSchedule", "NoExecute"]},
+        "tolerationSeconds": {"type": "integer"}
+      }
+    },
+    "Affinity": {
+      "description": "Kubernetes Affinity (core/v1)",
+      "type": "object",
+      "properties": {
+        "nodeAffinity": {"type": "object"},
+        "podAffinity": {"type": "object"},
+        "podAntiAffinity": {"type": "object"}
+      }
+    },
+    "EnvFromSource": {
+      "description": "Kubernetes EnvFromSource (core/v1)",
+      "type": "object",
+      "properties": {
+        "prefix": {"type": "string"},
+        "configMapRef": {
+          "type": "object",
+          "properties": {
+            "name": {"$ref": "#/definitions/NonEmptyString"},
+            "optional": {"type": "boolean"}
+          },
+          "required": ["name"]
+        },
+        "secretRef": {
+          "type": "object",
+          "properties": {
+            "name": {"$ref": "#/definitions/NonEmptyString"},
+            "optional": {"type": "boolean"}
+          },
+          "required": ["name"]
+        }
+      }
+    },
+    "Probe": {
+      "description": "Kubernetes Probe (core/v1); the chart fixes httpGet to /healthz, so only timing fields apply",
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "initialDelaySeconds": {"type": "integer", "minimum": 0},
+        "periodSeconds": {"type": "integer", "minimum": 1},
+        "timeoutSeconds": {"type": "integer", "minimum": 1},
+        "failureThreshold": {"type": "integer", "minimum": 1}
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -251,7 +251,7 @@ func upload(
 	return tt.SendRichMarkdown(c,
 		fmt.Sprintf(
 			"✅ [Your video](%s) (%.2f MiB) is ready for download _(the link will expire in a couple of hours/days)_:",
-			tt.EscapeMarkdown(link.String()),
+			link.String(),
 			videoSizeMiB,
 		),
 		&tele.ReplyMarkup{
