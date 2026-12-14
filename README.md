@@ -7,173 +7,133 @@
   </a>
 </p>
 
-# video-dl-bot
-
 A Telegram bot for downloading videos from various platforms directly within Telegram. Built with Go and
-powered by `yt-dlp`, it supports downloading from any platform that `yt-dlp` supports.
+powered by `yt-dlp`, it supports [downloading from any platform that `yt-dlp` supports][yt-dlp-supported-sites].
+
+[yt-dlp-supported-sites]:https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md
 
 ## 🔥 Features
 
-- **Universal Video Download**: Download videos from any platform supported by `yt-dlp`
-  (YouTube, TikTok, Instagram, Twitter, and [hundreds more][yt-dlp-supported-sites])
-- **Smart File Handling**:
-  - Videos under 50 MB are sent directly in chat
-  - Larger files are automatically uploaded to [filebin.net](https://filebin.net) with a direct download link
-- **Link Extraction**: Simply send or forward a message with a video link - no commands needed
-- **Visual Feedback**: The bot uses message reactions and status updates (e.g., "recording video") to show progress
-- **Concurrent Download Limiting**: Prevents resource overuse with configurable parallel download limits
-- **Cookie Support**: Authenticate with services like YouTube to bypass rate limits and access restricted content
+- **Smart delivery** - videos up to 50 MiB are sent inline in the chat, larger files are uploaded to several temporary
+  free file hostings (in parallel, max 2 GiB video size)
+- **MP4 output** - downloads are remuxed into MP4 with a preference for H.264/AAC (stream copy, no transcode),
+  which plays on practically every device (but it's not guaranteed)
+- **Link extraction** - just send or forward a message containing a video link - no command needed in private chats
+- **Visual feedback** - message reactions plus a live "recording / uploading video" chat action show progress
+- **Concurrent download limiting** - a configurable cap on parallel downloads
+- **Admin controls** - restrict the bot to a list of admins, and let admins receive the full `yt-dlp` error
+  log when a download fails
+- **Distroless&rootless Docker image** - bundles all dependencies, with structured json logging
 
-[yt-dlp-supported-sites]: https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md
+## Usage
 
-## 👍 Usage
+The bot exposes two commands:
 
-Once your bot is running, simply send it a message containing a video link. The bot will:
+- `/start` - greeting and short help
+- `/dl <url>` - download the video at the given URL
 
-- Extract the URL from your message (works with forwarded messages too)
-- Show progress through message reactions
-- Update its status to show what it's doing (e.g., "recording video")
-- Either:
-  - Send the video directly in chat (if under 50 MB)
-  - Upload to `filebin.net` and provide a download link (if over 50 MB)
+In **private chats** you don't need any command - just send or forward a message containing a link and the
+bot picks it up. In **group chats** Telegram only delivers commands addressed to the bot, so there you must
+use `/dl@botname <url>`.
 
-No special commands are needed - just send the link!
+## Configuration
 
-## 🐋 Docker image
+Every option is a CLI flag backed by an environment variable. When both are set, the flag wins.
 
-| Registry                          | Image                              |
-|-----------------------------------|------------------------------------|
-| [GitHub Container Registry][ghcr] | `ghcr.io/tarampampam/video-dl-bot` |
+| CLI flag                     | ENV var                    | Default value         | Description                                                                              |
+|------------------------------|----------------------------|-----------------------|------------------------------------------------------------------------------------------|
+| `--bot-token`                | `TG_BOT_TOKEN`             | _empty_, **required** | Telegram bot token (`<id>:<secret>`).                                                    |
+| `--yt-dlp-bin`               | `YTDLP_BIN_PATH`           | _auto-detected_       | Use a specific `yt-dlp` binary instead of searching `PATH`.                              |
+| `--cookies-file`             | `COOKIES_FILE`             | _empty_               | Netscape-format cookies file, read once at startup.                                      |
+| `--js-runtimes`              | `JS_RUNTIMES`              | _auto-detected_       | External JS runtimes for yt-dlp (`deno`, `node`, `bun`, `quickjs`); needed for YouTube.  |
+| `--max-concurrent-downloads` | `MAX_CONCURRENT_DOWNLOADS` | `5`                   | Parallel download cap; `0` = unlimited.                                                  |
+| `--ignore-config`            | `IGNORE_CONFIG`            | `false`               | Ignore the system `yt-dlp` config file (reproducible runs).                              |
+| `--tg-admin-ids`             | `TG_ADMIN_IDS`             | _empty_               | Admin account IDs (e.g. `5551231234,5553213210`); admins receive full error diagnostics. |
+| `--tg-respond-admins-only`   | `TG_RESPOND_ADMINS_ONLY`   | `false`               | Respond only to admins (requires `--tg-admin-ids`).                                      |
+| `--http-addr`                | `HTTP_ADDR`                | `0.0.0.0`             | Health server listen address; empty string disables the server.                          |
+| `--http-port`                | `HTTP_PORT`                | `8080`                | Health server port (`GET /healthz`).                                                     |
 
-[ghcr]:https://github.com/users/tarampampam/packages/container/package/video-dl-bot
+Run `video-dl-bot --help` for the exact, built-in list.
 
 > [!IMPORTANT]
-> Using the `latest` tag for the Docker image is highly discouraged due to potential backward-incompatible changes
-> during **major** upgrades. Please use tags in the `X.Y.Z` format.
+> A cookies file is practically a must-have. Experience shows the bot won't behave without one. See the
+> [yt-dlp FAQ][grab-cookies] for a detailed walkthrough - don't skip it, sort this out before you start.
 
-The following platforms for this image are available:
+> [!TIP]
+>
+> To get a Telegram Bot Token you need to:
+>
+> - Open Telegram and search for [@BotFather](https://t.me/BotFather)
+> - Send the `/newbot` command
+> - Follow the prompts to choose a name and username for your bot
+> - BotFather provides a token in the format `123456789:ABCdefGHIjklMNOpqrsTUVwxyz`
+> - Pass it via the `TG_BOT_TOKEN` environment variable or the `--bot-token` flag
 
-```shell
-$ docker run --rm mplatform/mquery ghcr.io/tarampampam/video-dl-bot:latest
-Image: ghcr.io/tarampampam/video-dl-bot:latest
- * Manifest List: Yes (Image type: application/vnd.oci.image.index.v1+json)
- * Supported platforms:
-   - linux/amd64
-   - linux/arm64
-```
+[grab-cookies]:https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp
 
-## 🔌 Quick Start
+## Docker image
+
+| Registry                          | Image                                |
+|-----------------------------------|--------------------------------------|
+| [GitHub Container Registry][ghcr] | `ghcr.io/tarampampam/video-dl-bot`   |
+| [Quay.io][quay]                   | `quay.io/tarampampam/video-dl-bot`   |
+
+[ghcr]:https://github.com/users/tarampampam/packages/container/package/video-dl-bot
+[quay]:https://quay.io/repository/tarampampam/video-dl-bot
+
+The image is distroless+rootless and bundles all the required dependencies (`yt-dlp`, `ffmpeg`/`ffprobe`, `deno`).
+
+> [!IMPORTANT]
+> Using the `latest` tag is highly discouraged due to potential backward-incompatible changes during **major**
+> upgrades. Please use tags in the `X.Y.Z` format.
+
+Supported image architectures - `linux/amd64`, `linux/arm64`. All images are signed with [Cosign][cosign] using keyless
+signing (GitHub OIDC).
+
+[cosign]:https://github.com/sigstore/cosign
+
+## Quick Start
 
 ### Using Docker
 
 ```bash
-docker run -it --rm \
-  -e BOT_TOKEN='your-telegram-bot-token' \
-  ghcr.io/tarampampam/video-dl-bot
+docker run --rm \
+  -e TG_BOT_TOKEN='your-telegram-bot-token' \
+  -e TG_ADMIN_IDS='5551231234' \
+  -v $(pwd)/cookies.txt:/tmp/cookies.txt:ro \
+    ghcr.io/tarampampam/video-dl-bot \
+      --cookies-file=/tmp/cookies.txt
 ```
 
-With cookies file for YouTube (and other services) authentication:
+### Using prebuilt binaries
+
+Static Linux binaries (`amd64`, `arm64`) are attached to every [release][releases]:
 
 ```bash
-docker run -it --rm \
-  -e BOT_TOKEN='your-telegram-bot-token' \
-  -v $(pwd)/cookies.txt:/tmp/cookies.txt:ro \
-  ghcr.io/tarampampam/video-dl-bot:latest \
-  --cookies-file=/tmp/cookies.txt
+curl -SL https://github.com/tarampampam/video-dl-bot/releases/latest/download/video-dl-bot-linux-amd64.tar.gz | tar -xzv
+./video-dl-bot --bot-token='your-telegram-bot-token'
 ```
+
+[releases]:https://github.com/tarampampam/video-dl-bot/releases
 
 ### Using Kubernetes (Helm)
 
-Add the Helm repository:
+A Helm chart for Kubernetes is included with each release ([download][latest-helm-chart]), published on
+[Artifact Hub][artifacthub], and also available via an OCI registry (Helm v3.8+ required):
 
-```bash
-helm repo add video-dl-bot https://tarampampam.github.io/video-dl-bot/helm-charts/
-helm repo update
+```shell
+helm install video-dl-bot oci://ghcr.io/tarampampam/video-dl-bot/charts/video-dl-bot \
+  --namespace video-dl-bot --create-namespace \
+  --version X.Y.Z \
+  --set config.botToken='your-telegram-bot-token'
 ```
 
-Install the chart:
+All supported chart values, examples, and usage instructions can be found at [Artifact Hub][artifacthub].
 
-```bash
-helm install video-dl-bot video-dl-bot/video-dl-bot --set config.botToken.plain='your-telegram-bot-token'
-```
+> Helm chart sources are located in the [deploy/helm](deploy/helm) directory of the repository.
 
-With cookies from a Kubernetes secret:
-
-```bash
-# Create a secret with your cookies file
-kubectl create secret generic bot-cookies --from-file=cookies.txt
-
-# Install with cookies mounted
-helm install video-dl-bot video-dl-bot/video-dl-bot \
-  --set config.botToken.plain='your-telegram-bot-token' \
-  --set config.cookiesFile='/tmp/cookies.txt' \
-  --set deployment.volumes[0].name='cookies' \
-  --set deployment.volumes[0].secret.secretName='bot-cookies' \
-  --set deployment.volumeMounts[0].name='cookies' \
-  --set deployment.volumeMounts[0].mountPath='/tmp/cookies.txt' \
-  --set deployment.volumeMounts[0].subPath='cookies.txt' \
-  --set deployment.volumeMounts[0].readOnly=true
-```
-
-For more configuration options, see the [Helm chart documentation][artifacthub].
-
+[latest-helm-chart]:https://github.com/tarampampam/video-dl-bot/releases/latest/download/helm-chart.tgz
 [artifacthub]: https://artifacthub.io/packages/helm/video-dl-bot/video-dl-bot/
-
-## 🔑 Getting a Telegram Bot Token
-
-1. Open Telegram and search for [@BotFather](https://t.me/BotFather)
-2. Send `/newbot` command
-3. Follow the prompts to choose a name and username for your bot
-4. BotFather will provide you with a token in the format `123456789:ABCdefGHIjklMNOpqrsTUVwxyz`
-5. Use this token with the `BOT_TOKEN` environment variable or `--bot-token` flag
-
-## ⚙ Configuration
-
-### Environment Variables
-
-| Variable                   | Description                                                                                  | Default   |
-|----------------------------|----------------------------------------------------------------------------------------------|-----------|
-| `BOT_TOKEN`                | Telegram bot token (required)                                                                | -         |
-| `COOKIES_FILE`             | Path to cookies file in Netscape format                                                      | -         |
-| `JS_RUNTIMES`              | JavaScript runtimes for yt-dlp (e.g. `node`, `node:/path/to/node`, `bun`, `deno`, `quickjs`) | -         |
-| `MAX_CONCURRENT_DOWNLOADS` | Maximum number of parallel downloads                                                         | `5`       |
-| `LOG_LEVEL`                | Logging level: `debug`, `info`, `warn`, `error`                                              | `info`    |
-| `LOG_FORMAT`               | Logging format: `console`, `json`                                                            | `console` |
-| `PID_FILE`                 | Path to PID file for healthchecks                                                            | -         |
-
-<!--GENERATED:APP_README-->
-## 💻 Command line interface
-
-```
-Description:
-   This is a video download bot that allows you to download videos not leaving Telegram.
-
-Usage:
-   video-dl-bot
-
-Version:
-   0.0.0@undefined
-
-Options:
-   --log-level="…"                         Logging level (debug/info/warn/error) (default: info) [$LOG_LEVEL]
-   --log-format="…"                        Logging format (console/json) (default: console) [$LOG_FORMAT]
-   --bot-token="…", -t="…"                 Telegram bot token [$BOT_TOKEN]
-   --cookies-file="…", -c="…"              Path to the file with cookies (netscape-formatted) for the bot (optional) [$COOKIES_FILE]
-   --js-runtimes="…"                       JavaScript runtimes for yt-dlp (e.g. 'node', 'node:/path/to/node', 'bun', 'deno', 'quickjs') [$JS_RUNTIMES]
-   --max-concurrent-downloads="…", -m="…"  Maximum number of concurrent downloads (default: 5) [$MAX_CONCURRENT_DOWNLOADS]
-   --pid-file="…"                          Path to the file where the process ID will be stored [$PID_FILE]
-   --healthcheck                           Check the health of the bot (useful for Docker/K8s healthcheck; pid file must be set) and exit
-   --help, -h                              Show help
-   --version, -v                           Print the version
-```
-<!--/GENERATED:APP_README-->
-
-## 🍪 Using Cookies for Authentication
-
-Many platforms, especially YouTube, require authentication to avoid rate limiting and download restrictions. Without
-cookies, you may only be able to download a few videos before encountering errors.
-
-For more details on authentication and cookies, see the [yt-dlp FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ).
 
 ## 🔧 Development
 
@@ -181,7 +141,7 @@ For more details on authentication and cookies, see the [yt-dlp FAQ](https://git
 
 - [**Go 1.27+**](https://go.dev/doc/install) for building from source and running tests
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases/latest) for downloading videos
-- [ffmpeg/ffprobe](https://github.com/yt-dlp/FFmpeg-Builds/releases/latest) for video videos postprocessing (yt-dlp's dependency)
+- [ffmpeg/ffprobe](https://github.com/yt-dlp/FFmpeg-Builds/releases/latest) for video postprocessing (yt-dlp's dependency)
 - [deno](https://github.com/denoland/deno/releases/latest) for running JavaScript code in yt-dlp (yt-dlp's dependency)
 - Optional: [golangci-lint](https://golangci-lint.run/docs/welcome/install/local/) for linting
 - Optional: [docker](https://docs.docker.com/engine/install/debian/#install-using-the-convenience-script) for testing
