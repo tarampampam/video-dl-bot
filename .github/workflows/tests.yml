@@ -101,11 +101,11 @@ jobs:
           load: true
           platforms: ${{ matrix.platform }}
           tags: app:ci
-      - run: docker run --rm --entrypoint yt-dlp app:ci --version
-      - run: docker run --rm --entrypoint ffmpeg app:ci -version
-      - run: docker run --rm --entrypoint ffprobe app:ci -version
-      - run: docker run --rm --entrypoint deno app:ci --version
-      - run: docker run --rm --entrypoint video-dl-bot app:ci --version
+      - run: docker run --platform ${{ matrix.platform }} --rm --entrypoint yt-dlp app:ci --version
+      - run: docker run --platform ${{ matrix.platform }} --rm --entrypoint ffmpeg app:ci -version
+      - run: docker run --platform ${{ matrix.platform }} --rm --entrypoint ffprobe app:ci -version
+      - run: docker run --platform ${{ matrix.platform }} --rm --entrypoint deno app:ci --version
+      - run: docker run --platform ${{ matrix.platform }} --rm --entrypoint video-dl-bot app:ci -h
 
   chart-install:
     name: Install the chart (kind)
@@ -117,7 +117,7 @@ jobs:
       - uses: azure/setup-helm@v5
       - name: Install the chart
         run: |
-          helm install video-dl-bot ./deploy/helm \
+          helm install --debug video-dl-bot ./deploy/helm \
             --set image.repository=traefik/whoami \
             --set image.tag=v1.10.1 \
             --set-json 'deployment.args=["--port","8080"]' \
