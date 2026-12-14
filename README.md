@@ -15,7 +15,7 @@ powered by `yt-dlp`, it supports [downloading from any platform that `yt-dlp` su
 ## 🔥 Features
 
 - **Smart delivery** - videos up to 50 MiB are sent inline in the chat, larger files are uploaded to several temporary
-  free file hostings (in parallel, max 2 GiB video size)
+  free file hosts (in parallel, max 2 GiB video size)
 - **MP4 output** - downloads are remuxed into MP4 with a preference for H.264/AAC (stream copy, no transcode),
   which plays on practically every device (but it's not guaranteed)
 - **Link extraction** - just send or forward a message containing a video link - no command needed in private chats
@@ -23,7 +23,7 @@ powered by `yt-dlp`, it supports [downloading from any platform that `yt-dlp` su
 - **Concurrent download limiting** - a configurable cap on parallel downloads
 - **Admin controls** - restrict the bot to a list of admins, and let admins receive the full `yt-dlp` error
   log when a download fails
-- **Distroless&rootless Docker image** - bundles all dependencies, with structured json logging
+- **Distroless & rootless Docker image** - bundles all dependencies, logs are structured JSON
 
 ## Usage
 
@@ -40,18 +40,18 @@ use `/dl@botname <url>`.
 
 Every option is a CLI flag backed by an environment variable. When both are set, the flag wins.
 
-| CLI flag                     | ENV var                    | Default value         | Description                                                                              |
-|------------------------------|----------------------------|-----------------------|------------------------------------------------------------------------------------------|
-| `--bot-token`                | `TG_BOT_TOKEN`             | _empty_, **required** | Telegram bot token (`<id>:<secret>`).                                                    |
-| `--yt-dlp-bin`               | `YTDLP_BIN_PATH`           | _auto-detected_       | Use a specific `yt-dlp` binary instead of searching `PATH`.                              |
-| `--cookies-file`             | `COOKIES_FILE`             | _empty_               | Netscape-format cookies file, read once at startup.                                      |
-| `--js-runtimes`              | `JS_RUNTIMES`              | _auto-detected_       | External JS runtimes for yt-dlp (`deno`, `node`, `bun`, `quickjs`); needed for YouTube.  |
-| `--max-concurrent-downloads` | `MAX_CONCURRENT_DOWNLOADS` | `5`                   | Parallel download cap; `0` = unlimited.                                                  |
-| `--ignore-config`            | `IGNORE_CONFIG`            | `false`               | Ignore the system `yt-dlp` config file (reproducible runs).                              |
-| `--tg-admin-ids`             | `TG_ADMIN_IDS`             | _empty_               | Admin account IDs (e.g. `5551231234,5553213210`); admins receive full error diagnostics. |
-| `--tg-respond-admins-only`   | `TG_RESPOND_ADMINS_ONLY`   | `false`               | Respond only to admins (requires `--tg-admin-ids`).                                      |
-| `--http-addr`                | `HTTP_ADDR`                | `0.0.0.0`             | Health server listen address; empty string disables the server.                          |
-| `--http-port`                | `HTTP_PORT`                | `8080`                | Health server port (`GET /healthz`).                                                     |
+| CLI flag                     | ENV var                    | Default value         | Description                                                     |
+|------------------------------|----------------------------|-----------------------|-----------------------------------------------------------------|
+| `--bot-token`                | `TG_BOT_TOKEN`             | _empty_, **required** | Telegram bot token (`<id>:<secret>`).                           |
+| `--yt-dlp-bin`               | `YTDLP_BIN_PATH`           | _auto-detected_       | Use a specific `yt-dlp` binary instead of searching `PATH`.     |
+| `--cookies-file`             | `COOKIES_FILE`             | _empty_               | Netscape-format cookies file, read once at startup.             |
+| `--js-runtimes`              | `JS_RUNTIMES`              | _auto-detected_       | External JS runtimes for yt-dlp.                                |
+| `--max-concurrent-downloads` | `MAX_CONCURRENT_DOWNLOADS` | `5`                   | Parallel download cap; `0` = unlimited.                         |
+| `--ignore-config`            | `IGNORE_CONFIG`            | `false`               | Ignore the system `yt-dlp` config file (reproducible runs).     |
+| `--tg-admin-ids`             | `TG_ADMIN_IDS`             | _empty_               | Admin account IDs (e.g. `5551231234,5553213210`).               |
+| `--tg-respond-admins-only`   | `TG_RESPOND_ADMINS_ONLY`   | `false`               | Respond only to admins (requires `--tg-admin-ids`).             |
+| `--http-addr`                | `HTTP_ADDR`                | `0.0.0.0`             | Health server listen address; empty string disables the server. |
+| `--http-port`                | `HTTP_PORT`                | `8080`                | Health server port (`GET /healthz`).                            |
 
 Run `video-dl-bot --help` for the exact, built-in list.
 
