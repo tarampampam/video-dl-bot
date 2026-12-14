@@ -117,6 +117,7 @@ jobs:
       - uses: azure/setup-helm@v5
       - name: Install the chart
         working-directory: ./deploy/helm
+        # I'm using "fake" image "traefik/whoami" because I'm testing exactly the Helm chart, not the app itself
         run: |
           helm install --debug \
             --set image.repository=traefik/whoami \
