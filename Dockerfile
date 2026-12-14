@@ -65,6 +65,10 @@ RUN --mount=type=bind,source=requirements-docker.txt,target=/tmp/requirements-do
     && /rootfs/usr/bin/deno --version \
     && /rootfs/usr/bin/yt-dlp --version
 
+# add super-lightweight HTTP checking tool to use it in the healthcheck
+# docs: https://github.com/tarampampam/microcheck
+COPY --from=ghcr.io/tarampampam/microcheck:1 /bin/httpcheck /rootfs/usr/bin/httpcheck
+
 # -✂- stage for compiling the app -------------------------------------------------------------------------------------
 FROM docker.io/library/golang:1.27-alpine AS app
 
@@ -120,5 +124,10 @@ ENV \
   DENO_NO_UPDATE_CHECK=1 \
   DENO_NO_PROMPT=1 \
   NO_COLOR=1
+
+# docs: https://docs.docker.com/reference/dockerfile/#healthcheck
+HEALTHCHECK --interval=10s --start-interval=1s --start-period=1s CMD [\
+  "/usr/bin/httpcheck", "--port-env", "HTTP_PORT", "http://127.0.0.1:8080/healthz"\
+]
 
 ENTRYPOINT ["/usr/bin/video-dl-bot"]
