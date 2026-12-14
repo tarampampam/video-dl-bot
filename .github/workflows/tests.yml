@@ -100,7 +100,6 @@ jobs:
           push: false
           platforms: ${{ matrix.platform }}
           tags: app:ci
-          outputs: ${{ format('type=docker,dest={0}/image.tar', runner.temp) }}
       - run: docker run --rm --entrypoint yt-dlp app:ci --version
       - run: docker run --rm --entrypoint ffmpeg app:ci -version
       - run: docker run --rm --entrypoint ffprobe app:ci -version
